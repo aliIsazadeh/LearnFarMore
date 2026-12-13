@@ -289,4 +289,131 @@ class SettingsViewModelTest {
         vm.state.first { it.statusMessage == "Settings saved" }
         assertEquals("claude-haiku-updated", container.settings.settings.value.fastModel)
     }
+
+    @Test
+    fun saveProviderFormCreatesNewTokenWhenEditingIdIsNullAndUpdatesWhenPresent() = runTest {
+        val vm = SettingsViewModel(container)
+
+        // Create local OpenAI-compatible provider without an API key
+        vm.saveProviderForm(
+            editingTokenId = null,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Local Ollama",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "",
+            apiKey = "",
+        )
+        val afterCreate = vm.state.first { it.savedTokens.size == 1 }
+        val created = afterCreate.savedTokens.single()
+        assertEquals("Local Ollama", created.label)
+        assertEquals(created.id, afterCreate.activeTokenId)
+
+        // Edit in-place without changing API key
+        vm.saveProviderForm(
+            editingTokenId = created.id,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Ollama Updated",
+            model = "qwen2.5",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "qwen2.5:3b",
+            apiKey = "",
+        )
+        val afterEdit = vm.state.first { it.savedTokens.single().label == "Ollama Updated" }
+        assertEquals(1, afterEdit.savedTokens.size)
+        assertEquals("qwen2.5", afterEdit.model)
+        assertEquals("qwen2.5:3b", afterEdit.fastModel)
+    }
+
+    @Test
+    fun setDefaultSessionModeAndLanguagePersistImmediately() = runTest {
+        val vm = SettingsViewModel(container)
+        vm.setDefaultSessionMode(SessionDisplayMode.FOCUS)
+        vm.setLanguage(AppLanguage.SPANISH)
+
+        val persisted = container.settings.settings.first {
+            it.defaultSessionMode == SessionDisplayMode.FOCUS && it.language == AppLanguage.SPANISH
+        }
+        assertEquals(SessionDisplayMode.FOCUS, persisted.defaultSessionMode)
+        assertEquals(AppLanguage.SPANISH, persisted.language)
+        assertEquals(SessionDisplayMode.FOCUS, vm.state.value.defaultSessionMode)
+    }
+
+    @Test
+    fun saveProviderFormPreservesStoredSecretWhenEditingWithBlankKeyAndRejectsInvalidKeylessSwitch() = runTest {
+        val vm = SettingsViewModel(container)
+        vm.saveProviderForm(
+            editingTokenId = null,
+            provider = ProviderKind.ANTHROPIC,
+            label = "Work",
+            model = "claude-sonnet-4-5",
+            baseUrl = "",
+            fastModel = "",
+            apiKey = "sk-ant-keep-1234",
+        )
+        val keyed = vm.state.first { it.savedTokens.size == 1 }.savedTokens.single()
+
+        // Edit metadata with blank apiKey -> secret preserved
+        vm.saveProviderForm(
+            editingTokenId = keyed.id,
+            provider = ProviderKind.ANTHROPIC,
+            label = "Work Renamed",
+            model = "claude-opus-4-5",
+            baseUrl = "",
+            fastModel = "claude-haiku-4-5",
+            apiKey = "",
+        )
+        vm.state.first { it.savedTokens.single().label == "Work Renamed" }
+        assertEquals("sk-ant-keep-1234", container.settings.activeApiKey())
+        assertEquals("••••1234", container.settings.settings.value.savedTokens.single().keyHint)
+
+        // Create keyless local OpenAI-compatible token, then attempt invalid edit to ANTHROPIC without apiKey
+        vm.saveProviderForm(
+            editingTokenId = null,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Local",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "",
+            apiKey = "",
+        )
+        val local = vm.state.first { it.savedTokens.size == 2 }.savedTokens.last()
+        vm.saveProviderForm(
+            editingTokenId = local.id,
+            provider = ProviderKind.ANTHROPIC,
+            label = "Should Not Save",
+            model = ProviderKind.ANTHROPIC.defaultModel,
+            baseUrl = "",
+            fastModel = "",
+            apiKey = "",
+        )
+        // Wait for any pending coroutine and assert local token was not corrupted
+        val afterInvalid = container.settings.settings.value.savedTokens.first { it.id == local.id }
+        assertEquals(ProviderKind.OPENAI_COMPATIBLE, afterInvalid.provider)
+        assertEquals("Local", afterInvalid.label)
+    }
+
+    @Test
+    fun setProbeLimitPersistsImmediatelyAndRemoveLastTokenClearsProvider() = runTest {
+        val vm = SettingsViewModel(container)
+        vm.setProbeLimit("7")
+        val withProbe = container.settings.settings.first { it.probeLimit == 7 }
+        assertEquals(7, withProbe.probeLimit)
+
+        vm.saveProviderForm(
+            editingTokenId = null,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Local",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "",
+            apiKey = "",
+        )
+        val added = vm.state.first { it.savedTokens.size == 1 }.savedTokens.single()
+        vm.removeToken(added.id)
+        val cleared = vm.state.first { it.savedTokens.isEmpty() }
+        assertEquals(null, cleared.activeTokenId)
+        assertEquals("", cleared.baseUrl)
+        assertEquals(ProviderKind.ANTHROPIC, cleared.provider)
+    }
 }

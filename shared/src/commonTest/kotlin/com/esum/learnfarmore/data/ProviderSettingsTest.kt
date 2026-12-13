@@ -316,4 +316,158 @@ class ProviderSettingsTest {
         assertEquals("claude-opus-4-5", repo.settings.value.model)
         assertEquals("claude-haiku-next", repo.settings.value.fastModel)
     }
+
+    @Test
+    fun updateTokenUpdatesMetadataAndKeepsExistingSecretWhenApiKeyBlank() = runTest {
+        val secrets = MemorySecrets()
+        val (_, repo) = newRepo(secrets)
+        val token = repo.addToken(
+            provider = ProviderKind.ANTHROPIC,
+            apiKey = "sk-ant-original-1234",
+            label = "Original",
+            model = "claude-sonnet-4-5",
+            fastModel = "claude-haiku-4-5",
+        )
+
+        val updated = repo.updateToken(
+            tokenId = token.id,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Updated Local",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "llama3.2",
+            apiKey = "   ",
+        )
+
+        assertEquals(token.id, updated?.id)
+        assertEquals(ProviderKind.OPENAI_COMPATIBLE, updated?.provider)
+        assertEquals("Updated Local", updated?.label)
+        assertEquals("llama3.3", updated?.model)
+        assertEquals("http://localhost:11434/v1", updated?.baseUrl)
+        assertEquals("llama3.2", updated?.fastModel)
+        assertEquals("••••1234", updated?.keyHint)
+        assertEquals("sk-ant-original-1234", repo.activeApiKey())
+        assertEquals(ProviderKind.OPENAI_COMPATIBLE, repo.settings.value.provider)
+        assertEquals("llama3.3", repo.settings.value.model)
+    }
+
+    @Test
+    fun updateTokenReplacesSecretAndUpdatesKeyHintWhenApiKeyProvided() = runTest {
+        val secrets = MemorySecrets()
+        val (_, repo) = newRepo(secrets)
+        val token = repo.addToken(
+            provider = ProviderKind.ANTHROPIC,
+            apiKey = "sk-ant-original-1234",
+            label = "Work",
+        )
+
+        val updated = repo.updateToken(
+            tokenId = token.id,
+            provider = ProviderKind.ANTHROPIC,
+            label = "Work Rotated",
+            model = "claude-opus-4-5",
+            baseUrl = "",
+            fastModel = "",
+            apiKey = "sk-ant-rotated-9999",
+        )
+
+        assertEquals("••••9999", updated?.keyHint)
+        assertEquals("sk-ant-rotated-9999", repo.activeApiKey())
+    }
+
+    @Test
+    fun loadPreservesKeylessLocalOpenAiCompatibleTokenAcrossRestart() = runTest {
+        val secrets = MemorySecrets()
+        val (store, repo) = newRepo(secrets)
+        val local = repo.addToken(
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            apiKey = "",
+            label = "Local Ollama",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+        )
+
+        val reloaded = SettingsRepository(store, secrets)
+        reloaded.load()
+
+        assertEquals(listOf(local), reloaded.settings.value.savedTokens)
+        assertEquals(local.id, reloaded.settings.value.activeTokenId)
+        assertEquals(ProviderKind.OPENAI_COMPATIBLE, reloaded.settings.value.provider)
+        assertEquals("http://localhost:11434/v1", reloaded.settings.value.baseUrl)
+    }
+
+    @Test
+    fun updateTokenRejectsKeylessSaveWhenSwitchingToKeyRequiringProvider() = runTest {
+        val secrets = MemorySecrets()
+        val (_, repo) = newRepo(secrets)
+        val local = repo.addToken(
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            apiKey = "",
+            label = "Local Ollama",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+        )
+
+        var threw = false
+        try {
+            repo.updateToken(
+                tokenId = local.id,
+                provider = ProviderKind.ANTHROPIC,
+                label = "Claude",
+                model = ProviderKind.ANTHROPIC.defaultModel,
+                baseUrl = "",
+                fastModel = "",
+                apiKey = "",
+            )
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertEquals(ProviderKind.OPENAI_COMPATIBLE, repo.settings.value.savedTokens.single().provider)
+    }
+
+    @Test
+    fun updateTokenOnInactiveTokenKeepsActiveTokenUnchanged() = runTest {
+        val secrets = MemorySecrets()
+        val (_, repo) = newRepo(secrets)
+        val first = repo.addToken(ProviderKind.ANTHROPIC, "sk-ant-11111111", label = "First")
+        val second = repo.addToken(ProviderKind.GROK, "xai-22222222", label = "Second")
+
+        repo.updateToken(
+            tokenId = first.id,
+            provider = ProviderKind.ANTHROPIC,
+            label = "First Edited",
+            model = "claude-opus-4-5",
+            baseUrl = "",
+            fastModel = "claude-haiku-4-5",
+            apiKey = null,
+        )
+
+        assertEquals(second.id, repo.settings.value.activeTokenId)
+        assertEquals(ProviderKind.GROK, repo.settings.value.provider)
+        assertEquals("First Edited", repo.settings.value.savedTokens.first { it.id == first.id }.label)
+    }
+
+    @Test
+    fun removingLastLocalTokenResetsProviderAndBaseUrlToDefaults() = runTest {
+        val secrets = MemorySecrets()
+        val (_, repo) = newRepo(secrets)
+        val local = repo.addToken(
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            apiKey = "",
+            label = "Local Ollama",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+        )
+
+        repo.removeToken(local.id)
+
+        assertTrue(repo.settings.value.savedTokens.isEmpty())
+        assertEquals(null, repo.settings.value.activeTokenId)
+        assertEquals(ProviderKind.ANTHROPIC, repo.settings.value.provider)
+        assertEquals(ProviderKind.ANTHROPIC.defaultModel, repo.settings.value.model)
+        assertEquals("", repo.settings.value.baseUrl)
+        assertEquals("", repo.settings.value.fastModel)
+        assertTrue(repo.settings.value.requiresApiKey())
+    }
 }
