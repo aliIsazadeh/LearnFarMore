@@ -316,4 +316,62 @@ class ProviderSettingsTest {
         assertEquals("claude-opus-4-5", repo.settings.value.model)
         assertEquals("claude-haiku-next", repo.settings.value.fastModel)
     }
+
+    @Test
+    fun updateTokenUpdatesMetadataAndKeepsExistingSecretWhenApiKeyBlank() = runTest {
+        val secrets = MemorySecrets()
+        val (_, repo) = newRepo(secrets)
+        val token = repo.addToken(
+            provider = ProviderKind.ANTHROPIC,
+            apiKey = "sk-ant-original-1234",
+            label = "Original",
+            model = "claude-sonnet-4-5",
+            fastModel = "claude-haiku-4-5",
+        )
+
+        val updated = repo.updateToken(
+            tokenId = token.id,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Updated Local",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "llama3.2",
+            apiKey = "   ",
+        )
+
+        assertEquals(token.id, updated?.id)
+        assertEquals(ProviderKind.OPENAI_COMPATIBLE, updated?.provider)
+        assertEquals("Updated Local", updated?.label)
+        assertEquals("llama3.3", updated?.model)
+        assertEquals("http://localhost:11434/v1", updated?.baseUrl)
+        assertEquals("llama3.2", updated?.fastModel)
+        assertEquals("••••1234", updated?.keyHint)
+        assertEquals("sk-ant-original-1234", repo.activeApiKey())
+        assertEquals(ProviderKind.OPENAI_COMPATIBLE, repo.settings.value.provider)
+        assertEquals("llama3.3", repo.settings.value.model)
+    }
+
+    @Test
+    fun updateTokenReplacesSecretAndUpdatesKeyHintWhenApiKeyProvided() = runTest {
+        val secrets = MemorySecrets()
+        val (_, repo) = newRepo(secrets)
+        val token = repo.addToken(
+            provider = ProviderKind.ANTHROPIC,
+            apiKey = "sk-ant-original-1234",
+            label = "Work",
+        )
+
+        val updated = repo.updateToken(
+            tokenId = token.id,
+            provider = ProviderKind.ANTHROPIC,
+            label = "Work Rotated",
+            model = "claude-opus-4-5",
+            baseUrl = "",
+            fastModel = "",
+            apiKey = "sk-ant-rotated-9999",
+        )
+
+        assertEquals("••••9999", updated?.keyHint)
+        assertEquals("sk-ant-rotated-9999", repo.activeApiKey())
+    }
 }

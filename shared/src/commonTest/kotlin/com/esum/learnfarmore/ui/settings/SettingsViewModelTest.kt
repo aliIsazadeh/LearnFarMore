@@ -289,4 +289,53 @@ class SettingsViewModelTest {
         vm.state.first { it.statusMessage == "Settings saved" }
         assertEquals("claude-haiku-updated", container.settings.settings.value.fastModel)
     }
+
+    @Test
+    fun saveProviderFormCreatesNewTokenWhenEditingIdIsNullAndUpdatesWhenPresent() = runTest {
+        val vm = SettingsViewModel(container)
+
+        // Create local OpenAI-compatible provider without an API key
+        vm.saveProviderForm(
+            editingTokenId = null,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Local Ollama",
+            model = "llama3.3",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "",
+            apiKey = "",
+        )
+        val afterCreate = vm.state.first { it.savedTokens.size == 1 }
+        val created = afterCreate.savedTokens.single()
+        assertEquals("Local Ollama", created.label)
+        assertEquals(created.id, afterCreate.activeTokenId)
+
+        // Edit in-place without changing API key
+        vm.saveProviderForm(
+            editingTokenId = created.id,
+            provider = ProviderKind.OPENAI_COMPATIBLE,
+            label = "Ollama Updated",
+            model = "qwen2.5",
+            baseUrl = "http://localhost:11434/v1",
+            fastModel = "qwen2.5:3b",
+            apiKey = "",
+        )
+        val afterEdit = vm.state.first { it.savedTokens.single().label == "Ollama Updated" }
+        assertEquals(1, afterEdit.savedTokens.size)
+        assertEquals("qwen2.5", afterEdit.model)
+        assertEquals("qwen2.5:3b", afterEdit.fastModel)
+    }
+
+    @Test
+    fun setDefaultSessionModeAndLanguagePersistImmediately() = runTest {
+        val vm = SettingsViewModel(container)
+        vm.setDefaultSessionMode(SessionDisplayMode.FOCUS)
+        vm.setLanguage(AppLanguage.SPANISH)
+
+        val persisted = container.settings.settings.first {
+            it.defaultSessionMode == SessionDisplayMode.FOCUS && it.language == AppLanguage.SPANISH
+        }
+        assertEquals(SessionDisplayMode.FOCUS, persisted.defaultSessionMode)
+        assertEquals(AppLanguage.SPANISH, persisted.language)
+        assertEquals(SessionDisplayMode.FOCUS, vm.state.value.defaultSessionMode)
+    }
 }

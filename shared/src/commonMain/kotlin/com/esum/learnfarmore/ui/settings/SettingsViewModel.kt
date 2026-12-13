@@ -132,13 +132,20 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setBaseUrl(value: String) = _state.update { it.copy(baseUrl = value) }
 
-    fun setProbeLimit(value: String) = _state.update { it.copy(probeLimit = value.filter(Char::isDigit)) }
+    fun setProbeLimit(value: String) {
+        val digits = value.filter(Char::isDigit)
+        _state.update { it.copy(probeLimit = digits) }
+        persistPreferences()
+    }
 
     fun setApiKey(value: String) = _state.update { it.copy(apiKey = value) }
 
     fun setTokenLabel(value: String) = _state.update { it.copy(tokenLabel = value) }
 
-    fun setDefaultSessionMode(mode: SessionDisplayMode) = _state.update { it.copy(defaultSessionMode = mode) }
+    fun setDefaultSessionMode(mode: SessionDisplayMode) {
+        _state.update { it.copy(defaultSessionMode = mode) }
+        persistPreferences()
+    }
 
     fun setThemeMode(mode: ThemeMode) = updateAppearance { it.copy(themeMode = mode) }
 
@@ -161,7 +168,21 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun setLanguage(language: AppLanguage) = _state.update { it.copy(language = language) }
+    fun setLanguage(language: AppLanguage) {
+        _state.update { it.copy(language = language) }
+        persistPreferences()
+    }
+
+    private fun persistPreferences() {
+        viewModelScope.launch {
+            val snapshot = _state.value
+            container.settings.updatePreferences(
+                defaultSessionMode = snapshot.defaultSessionMode,
+                language = snapshot.language,
+                probeLimit = snapshot.probeLimit.toIntOrNull()?.takeIf { it > 0 },
+            )
+        }
+    }
 
     fun addToken() {
         val current = _state.value
@@ -187,6 +208,50 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.settings.selectToken(tokenId)
             syncPersisted(clearDraft = true, statusMessage = null)
+            refreshStoredKey()
+        }
+    }
+
+    fun saveProviderForm(
+        editingTokenId: String?,
+        provider: ProviderKind,
+        label: String,
+        model: String,
+        baseUrl: String,
+        fastModel: String,
+        apiKey: String,
+    ) {
+        val trimmedKey = apiKey.trim()
+        val trimmedUrl = baseUrl.trim()
+        val isLocalOpenAi = provider == ProviderKind.OPENAI_COMPATIBLE && trimmedUrl.isNotBlank()
+        if (editingTokenId == null && trimmedKey.isBlank() && !isLocalOpenAi) return
+
+        viewModelScope.launch {
+            if (editingTokenId == null) {
+                container.settings.addToken(
+                    provider = provider,
+                    apiKey = trimmedKey,
+                    label = label,
+                    model = model.trim().ifEmpty { provider.defaultModel },
+                    baseUrl = trimmedUrl,
+                    probeLimit = _state.value.probeLimit.toIntOrNull()?.takeIf { it > 0 },
+                    defaultSessionMode = _state.value.defaultSessionMode,
+                    activate = true,
+                    fastModel = fastModel,
+                )
+                syncPersisted(clearDraft = true, statusMessage = "Provider added")
+            } else {
+                container.settings.updateToken(
+                    tokenId = editingTokenId,
+                    provider = provider,
+                    label = label,
+                    model = model.trim().ifEmpty { provider.defaultModel },
+                    baseUrl = trimmedUrl,
+                    fastModel = fastModel,
+                    apiKey = trimmedKey.ifBlank { null },
+                )
+                syncPersisted(clearDraft = true, statusMessage = "Provider updated")
+            }
             refreshStoredKey()
         }
     }
