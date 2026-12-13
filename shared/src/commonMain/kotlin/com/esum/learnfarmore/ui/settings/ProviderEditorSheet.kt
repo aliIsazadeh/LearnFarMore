@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.data.ProviderKind
 import com.esum.learnfarmore.data.SavedToken
+import com.esum.learnfarmore.data.requiresApiKey
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -54,17 +57,18 @@ internal fun ProviderEditorSheet(
     ) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var provider by remember(editingToken?.id) { mutableStateOf(editingToken?.provider ?: ProviderKind.ANTHROPIC) }
-    var label by remember(editingToken?.id) { mutableStateOf(editingToken?.label.orEmpty()) }
-    var model by remember(editingToken?.id) { mutableStateOf(editingToken?.model ?: ProviderKind.ANTHROPIC.defaultModel) }
-    var fastModel by remember(editingToken?.id) { mutableStateOf(editingToken?.fastModel.orEmpty()) }
-    var baseUrl by remember(editingToken?.id) { mutableStateOf(editingToken?.baseUrl.orEmpty()) }
-    var apiKey by remember(editingToken?.id) { mutableStateOf("") }
+    var provider by rememberSaveable(editingToken?.id) { mutableStateOf(editingToken?.provider ?: ProviderKind.ANTHROPIC) }
+    var label by rememberSaveable(editingToken?.id) { mutableStateOf(editingToken?.label.orEmpty()) }
+    var model by rememberSaveable(editingToken?.id) { mutableStateOf(editingToken?.model ?: ProviderKind.ANTHROPIC.defaultModel) }
+    var fastModel by rememberSaveable(editingToken?.id) { mutableStateOf(editingToken?.fastModel.orEmpty()) }
+    var baseUrl by rememberSaveable(editingToken?.id) { mutableStateOf(editingToken?.baseUrl.orEmpty()) }
+    var apiKey by rememberSaveable(editingToken?.id) { mutableStateOf("") }
     var showApiKey by rememberSaveable { mutableStateOf(false) }
 
     val isEditing = editingToken != null
-    val isLocalOpenAi = provider == ProviderKind.OPENAI_COMPATIBLE && baseUrl.isNotBlank()
-    val canSave = isEditing || apiKey.isNotBlank() || isLocalOpenAi
+    val hasExistingKey = editingToken?.keyHint?.isNotBlank() == true
+    val needsKey = requiresApiKey(provider, baseUrl.trim())
+    val canSave = apiKey.isNotBlank() || !needsKey || hasExistingKey
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -75,6 +79,8 @@ internal fun ProviderEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -138,8 +144,8 @@ internal fun ProviderEditorSheet(
                 placeholder = {
                     Text(
                         when {
-                            isEditing -> "Leave blank to keep existing key"
-                            isLocalOpenAi -> "Optional for local OpenAI-compatible server"
+                            hasExistingKey -> "Leave blank to keep existing key"
+                            !needsKey -> "Optional for local OpenAI-compatible server"
                             else -> "Paste your API key"
                         },
                     )
