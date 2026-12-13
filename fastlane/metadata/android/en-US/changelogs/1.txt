@@ -1,0 +1,5 @@
+Initial LearnFarMore v1.0 release:
+- Socratic probing, visual DAG roadmap, Focus Mode lessons, and post-step debriefs
+- Local-first knowledge graph and spaced repetition practice
+- BYOK support for Anthropic, OpenAI-compatible endpoints, Grok, and local LLM servers
+- Optional private GitHub sync and zero telemetry

@@ -1,0 +1,10 @@
+LearnFarMore is a local-first AI tutor that teaches any topic one reasoning step at a time and remembers what you understand in a personal knowledge graph.
+
+How it works:
+• Probing & DAG Roadmap — Finds where your understanding ends and builds a visual prerequisite map tailored to your goal.
+• Step-by-Step Focus Mode — Teaches one idea at a time with checks, confidence tracking, inline explanations, and post-step debriefs.
+• Spaced Repetition & Practice — Turns ideas you hold into a local knowledge graph and brings back shaky concepts for targeted practice.
+• Bring Your Own Key (BYOK) — Works with Anthropic, OpenAI-compatible APIs, Grok (xAI), or your own local LLM server.
+• Private & Open Source — Chats and your knowledge graph stay on your device, API keys are encrypted with Android Keystore, optional GitHub sync is off by default, and there are zero ads or tracking SDKs.
+
+Licensed under GNU AGPL-3.0-only.
