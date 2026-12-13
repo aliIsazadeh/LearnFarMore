@@ -12,6 +12,7 @@ import com.esum.learnfarmore.data.SavedToken
 import com.esum.learnfarmore.data.SessionDisplayMode
 import com.esum.learnfarmore.data.ThemeMode
 import com.esum.learnfarmore.data.ThemeStyle
+import com.esum.learnfarmore.data.requiresApiKey
 import com.esum.learnfarmore.domain.SessionUsage
 import com.esum.learnfarmore.sync.SyncException
 import com.esum.learnfarmore.ui.session.sumUsage
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -48,6 +51,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val language: AppLanguage = AppLanguage.ENGLISH,
     )
 
+    private val persistMutex = Mutex()
     private val _state = MutableStateFlow(
         container.settings.settings.value.let {
             UiState(
@@ -132,13 +136,20 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setBaseUrl(value: String) = _state.update { it.copy(baseUrl = value) }
 
-    fun setProbeLimit(value: String) = _state.update { it.copy(probeLimit = value.filter(Char::isDigit)) }
+    fun setProbeLimit(value: String) {
+        val digits = value.filter(Char::isDigit)
+        _state.update { it.copy(probeLimit = digits) }
+        persistPreferences()
+    }
 
     fun setApiKey(value: String) = _state.update { it.copy(apiKey = value) }
 
     fun setTokenLabel(value: String) = _state.update { it.copy(tokenLabel = value) }
 
-    fun setDefaultSessionMode(mode: SessionDisplayMode) = _state.update { it.copy(defaultSessionMode = mode) }
+    fun setDefaultSessionMode(mode: SessionDisplayMode) {
+        _state.update { it.copy(defaultSessionMode = mode) }
+        persistPreferences()
+    }
 
     fun setThemeMode(mode: ThemeMode) = updateAppearance { it.copy(themeMode = mode) }
 
@@ -151,17 +162,35 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private fun updateAppearance(transform: (UiState) -> UiState) {
         _state.update(transform)
         viewModelScope.launch {
-            val snapshot = _state.value
-            container.settings.updateAppearance(
-                themeStyle = snapshot.themeStyle,
-                normalAccentColor = snapshot.normalAccentColor,
-                themeMode = snapshot.themeMode,
-                fontSize = snapshot.fontSize,
-            )
+            persistMutex.withLock {
+                val snapshot = _state.value
+                container.settings.updateAppearance(
+                    themeStyle = snapshot.themeStyle,
+                    normalAccentColor = snapshot.normalAccentColor,
+                    themeMode = snapshot.themeMode,
+                    fontSize = snapshot.fontSize,
+                )
+            }
         }
     }
 
-    fun setLanguage(language: AppLanguage) = _state.update { it.copy(language = language) }
+    fun setLanguage(language: AppLanguage) {
+        _state.update { it.copy(language = language) }
+        persistPreferences()
+    }
+
+    private fun persistPreferences() {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                val snapshot = _state.value
+                container.settings.updatePreferences(
+                    defaultSessionMode = snapshot.defaultSessionMode,
+                    language = snapshot.language,
+                    probeLimit = snapshot.probeLimit.toIntOrNull()?.takeIf { it > 0 },
+                )
+            }
+        }
+    }
 
     fun addToken() {
         val current = _state.value
@@ -188,6 +217,62 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             container.settings.selectToken(tokenId)
             syncPersisted(clearDraft = true, statusMessage = null)
             refreshStoredKey()
+        }
+    }
+
+    fun saveProviderForm(
+        editingTokenId: String?,
+        provider: ProviderKind,
+        label: String,
+        model: String,
+        baseUrl: String,
+        fastModel: String,
+        apiKey: String,
+    ) {
+        val trimmedKey = apiKey.trim()
+        val trimmedUrl = baseUrl.trim()
+        val needsKey = requiresApiKey(provider, trimmedUrl)
+        if (editingTokenId == null) {
+            if (trimmedKey.isBlank() && needsKey) return
+        } else {
+            val existingHasKey = _state.value.savedTokens
+                .firstOrNull { it.id == editingTokenId }
+                ?.keyHint
+                ?.isNotBlank() == true
+            if (trimmedKey.isBlank() && !existingHasKey && needsKey) return
+        }
+
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (editingTokenId == null) {
+                    container.settings.addToken(
+                        provider = provider,
+                        apiKey = trimmedKey,
+                        label = label,
+                        model = model.trim().ifEmpty { provider.defaultModel },
+                        baseUrl = trimmedUrl,
+                        probeLimit = _state.value.probeLimit.toIntOrNull()?.takeIf { it > 0 },
+                        defaultSessionMode = _state.value.defaultSessionMode,
+                        activate = true,
+                        fastModel = fastModel,
+                    )
+                    syncPersisted(clearDraft = true, statusMessage = "Provider added")
+                } else {
+                    val updated = container.settings.updateToken(
+                        tokenId = editingTokenId,
+                        provider = provider,
+                        label = label,
+                        model = model.trim().ifEmpty { provider.defaultModel },
+                        baseUrl = trimmedUrl,
+                        fastModel = fastModel,
+                        apiKey = trimmedKey.ifBlank { null },
+                    )
+                    if (updated != null) {
+                        syncPersisted(clearDraft = true, statusMessage = "Provider updated")
+                    }
+                }
+                refreshStoredKey()
+            }
         }
     }
 
@@ -249,6 +334,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 tokenLabel = if (clearDraft) "" else current.tokenLabel,
                 savedTokens = persisted.savedTokens,
                 activeTokenId = persisted.activeTokenId,
+                probeLimit = persisted.probeLimit?.toString().orEmpty(),
+                defaultSessionMode = persisted.defaultSessionMode,
                 themeMode = persisted.themeMode,
                 themeStyle = persisted.themeStyle,
                 normalAccentColor = persisted.normalAccentColor,

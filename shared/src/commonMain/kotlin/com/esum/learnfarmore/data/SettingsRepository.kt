@@ -77,7 +77,12 @@ data class SavedToken(
     val baseUrl: String = "",
     val keyHint: String = "",
     val fastModel: String = "",
-)
+) {
+    fun requiresApiKey(): Boolean = requiresApiKey(provider, baseUrl)
+}
+
+internal fun requiresApiKey(provider: ProviderKind, baseUrl: String): Boolean =
+    provider != ProviderKind.OPENAI_COMPATIBLE || baseUrl.isBlank()
 
 fun maskApiKey(rawKey: String): String {
     val trimmed = rawKey.trim()
@@ -107,7 +112,7 @@ data class ProviderSettings(
     val fastModel: String = "",
 ) {
     /** Only a custom OpenAI-compatible endpoint (for example a local server) may run without a key. */
-    fun requiresApiKey(): Boolean = provider != ProviderKind.OPENAI_COMPATIBLE || baseUrl.isBlank()
+    fun requiresApiKey(): Boolean = requiresApiKey(provider, baseUrl)
 
     fun activeToken(): SavedToken? = activeTokenId?.let { id -> savedTokens.firstOrNull { it.id == id } }
 
@@ -155,7 +160,9 @@ class SettingsRepository(
                 return@withLock
             }
 
-            val validTokens = loaded.savedTokens.filter { !secrets.get(tokenKeyName(it.id)).isNullOrBlank() }
+            val validTokens = loaded.savedTokens.filter {
+                !secrets.get(tokenKeyName(it.id)).isNullOrBlank() || !it.requiresApiKey()
+            }
             val activeMissing = loaded.activeTokenId != null && validTokens.none { it.id == loaded.activeTokenId }
             if (validTokens.size != loaded.savedTokens.size || activeMissing) {
                 val newActive = validTokens.firstOrNull { it.id == loaded.activeTokenId }
@@ -381,18 +388,23 @@ class SettingsRepository(
         fastModel: String = "",
     ): SavedToken {
         val trimmedKey = apiKey.trim()
-        require(trimmedKey.isNotBlank()) { "API key must not be blank." }
+        val trimmedUrl = baseUrl.trim()
+        require(trimmedKey.isNotBlank() || (provider == ProviderKind.OPENAI_COMPATIBLE && trimmedUrl.isNotBlank())) {
+            "API key must not be blank."
+        }
         return withContext(Dispatchers.IO) {
             mutex.withLock {
                 val current = _settings.value
                 val id = Uuid.random().toString()
-                secrets.put(tokenKeyName(id), trimmedKey)
+                if (trimmedKey.isNotBlank()) {
+                    secrets.put(tokenKeyName(id), trimmedKey)
+                }
                 val token = SavedToken(
                     id = id,
                     provider = provider,
                     label = label.trim(),
                     model = model.trim().ifEmpty { provider.defaultModel },
-                    baseUrl = baseUrl.trim(),
+                    baseUrl = trimmedUrl,
                     keyHint = maskApiKey(trimmedKey),
                     fastModel = fastModel.trim(),
                 )
@@ -432,6 +444,73 @@ class SettingsRepository(
                 baseUrl = token.baseUrl,
                 fastModel = token.fastModel,
                 activeTokenId = token.id,
+            )
+            store.write(FILE, ProviderSettings.serializer(), updated)
+            _settings.value = updated
+        }
+    }
+
+    /** Updates an existing saved token's metadata and optionally replaces its stored API key. */
+    suspend fun updateToken(
+        tokenId: String,
+        provider: ProviderKind,
+        label: String = "",
+        model: String = provider.defaultModel,
+        baseUrl: String = "",
+        fastModel: String = "",
+        apiKey: String? = null,
+    ): SavedToken? {
+        val trimmedKey = apiKey?.trim().orEmpty()
+        val trimmedUrl = baseUrl.trim()
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val current = _settings.value
+                val existing = current.savedTokens.firstOrNull { it.id == tokenId } ?: return@withLock null
+                val hasExistingKey = !secrets.get(tokenKeyName(tokenId)).isNullOrBlank()
+                require(trimmedKey.isNotBlank() || hasExistingKey || !requiresApiKey(provider, trimmedUrl)) {
+                    "API key must not be blank."
+                }
+                if (trimmedKey.isNotBlank()) {
+                    secrets.put(tokenKeyName(tokenId), trimmedKey)
+                }
+                val updatedToken = existing.copy(
+                    provider = provider,
+                    label = label.trim(),
+                    model = model.trim().ifEmpty { provider.defaultModel },
+                    baseUrl = trimmedUrl,
+                    fastModel = fastModel.trim(),
+                    keyHint = if (trimmedKey.isNotBlank()) maskApiKey(trimmedKey) else existing.keyHint,
+                )
+                val updatedTokens = current.savedTokens.map { if (it.id == tokenId) updatedToken else it }
+                val updated = if (current.activeTokenId == tokenId) {
+                    current.copy(
+                        provider = updatedToken.provider,
+                        model = updatedToken.model,
+                        baseUrl = updatedToken.baseUrl,
+                        fastModel = updatedToken.fastModel,
+                        savedTokens = updatedTokens,
+                    )
+                } else {
+                    current.copy(savedTokens = updatedTokens)
+                }
+                store.write(FILE, ProviderSettings.serializer(), updated)
+                _settings.value = updated
+                updatedToken
+            }
+        }
+    }
+
+    /** Updates study and language preferences immediately without modifying saved API tokens. */
+    suspend fun updatePreferences(
+        defaultSessionMode: SessionDisplayMode,
+        language: AppLanguage,
+        probeLimit: Int?,
+    ) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val updated = _settings.value.copy(
+                defaultSessionMode = defaultSessionMode,
+                language = language,
+                probeLimit = probeLimit,
             )
             store.write(FILE, ProviderSettings.serializer(), updated)
             _settings.value = updated
@@ -516,6 +595,10 @@ class SettingsRepository(
             )
         } else {
             current.copy(
+                provider = ProviderKind.ANTHROPIC,
+                model = ProviderKind.ANTHROPIC.defaultModel,
+                baseUrl = "",
+                fastModel = "",
                 savedTokens = remaining,
                 activeTokenId = null,
             )
