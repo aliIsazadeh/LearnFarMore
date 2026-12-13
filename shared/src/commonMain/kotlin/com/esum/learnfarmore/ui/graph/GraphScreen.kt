@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -75,6 +77,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
@@ -89,6 +96,8 @@ import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.Proposition
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.StepStatus
+import com.esum.learnfarmore.ui.accessibility.graphCanvasDescription
+import com.esum.learnfarmore.ui.accessibility.graphStatsDescription
 import com.esum.learnfarmore.ui.session.TranscriptItem
 import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +141,7 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 navigationIcon = {
@@ -231,7 +241,11 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                                 text = "$totalNodes nodes • $totalLinks links",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .clearAndSetSemantics {
+                                        contentDescription = graphStatsDescription(totalNodes, totalLinks)
+                                    },
                             )
                         }
                         Surface(
@@ -255,7 +269,11 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 ) {
-                                    Text("−", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "−",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom out" },
+                                    )
                                 }
                                 TextButton(
                                     onClick = {
@@ -264,7 +282,13 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 ) {
-                                    Text("Fit", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        text = "Fit",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.clearAndSetSemantics {
+                                            contentDescription = "Reset zoom and center graph"
+                                        },
+                                    )
                                 }
                                 TextButton(
                                     onClick = {
@@ -275,7 +299,11 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 ) {
-                                    Text("+", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "+",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom in" },
+                                    )
                                 }
                             }
                         }
@@ -352,7 +380,8 @@ private fun GraphModeSwitcher(
                         .height(38.dp)
                         .clip(RoundedCornerShape(50))
                         .background(colors.surfaceContainerHigh)
-                        .padding(3.dp),
+                        .padding(3.dp)
+                        .selectableGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     options.forEachIndexed { index, label ->
@@ -362,7 +391,11 @@ private fun GraphModeSwitcher(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(50))
-                                .clickable { onSelectTab(index) },
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                    onClick = { onSelectTab(index) },
+                                ),
                             shape = RoundedCornerShape(50),
                             color = if (selected) colors.surfaceContainerLowest else colors.surfaceContainerHigh,
                             shadowElevation = if (selected) 1.dp else 0.dp,
@@ -396,7 +429,10 @@ private fun FloatingLegendPill(modifier: Modifier = Modifier) {
         Row(
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .clearAndSetSemantics {
+                    contentDescription = "Legend: Held ideas, Shaky ideas, Done steps, Active steps"
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -480,9 +516,14 @@ private fun GraphCanvas(
     val selectedPillStroke = with(density) { 1.dp.toPx() }
     val normalPillStroke = with(density) { 0.5.dp.toPx() }
 
+    val canvasDescription = remember(graph.propositions.size, plan.size) {
+        graphCanvasDescription(graph.propositions.size, plan.size)
+    }
+
     Canvas(
         modifier = modifier
             .clipToBounds()
+            .semantics { contentDescription = canvasDescription }
             .onSizeChanged { onCanvasSizeChange(Size(it.width.toFloat(), it.height.toFloat())) }
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, panChange, zoomChange, _ ->
@@ -793,7 +834,9 @@ private fun PropositionInspector(
 
                 // Badge + Learned-in meta row
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {},
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -840,6 +883,7 @@ private fun PropositionInspector(
                     text = proposition.statement,
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.onSurface,
+                    modifier = Modifier.semantics { heading() },
                 )
 
                 val (premises, conclusions) = propositionLinks(graph, proposition.id)
@@ -848,7 +892,9 @@ private fun PropositionInspector(
                 if (premises.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics(mergeDescendants = true) { heading() },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -870,7 +916,9 @@ private fun PropositionInspector(
                                 border = BorderStroke(1.dp, colors.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelect(idea.id) },
+                                    .clickable(role = Role.Button, onClickLabel = "Inspect premise") {
+                                        onSelect(idea.id)
+                                    },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -909,6 +957,7 @@ private fun PropositionInspector(
                             text = "Leads to ${conclusions.size} derived ${if (conclusions.size == 1) "conclusion" else "conclusions"}",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.primary,
+                            modifier = Modifier.semantics { heading() },
                         )
                         conclusions.forEach { idea ->
                             Surface(
@@ -917,7 +966,9 @@ private fun PropositionInspector(
                                 border = BorderStroke(1.dp, colors.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelect(idea.id) },
+                                    .clickable(role = Role.Button, onClickLabel = "Inspect conclusion") {
+                                        onSelect(idea.id)
+                                    },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -950,6 +1001,7 @@ private fun PropositionInspector(
                             text = "Reasoning chain",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.primary,
+                            modifier = Modifier.semantics { heading() },
                         )
                         chain.forEachIndexed { index, step ->
                             Text(
@@ -958,7 +1010,9 @@ private fun PropositionInspector(
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelect(step.id) }
+                                    .clickable(role = Role.Button, onClickLabel = "Inspect idea") {
+                                        onSelect(step.id)
+                                    }
                                     .padding(vertical = 2.dp),
                             )
                         }
@@ -979,22 +1033,30 @@ private fun PropositionInspector(
                                 text = "Why we think you hold this",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.primary,
+                                modifier = Modifier.semantics { heading() },
                             )
                             exchanges.forEach { item ->
                                 val answer = item.answer ?: return@forEach
-                                Text("Q: ${item.question.prompt}", style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    "A: ${answer.answer} (${answer.confidence.name.lowercase()})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                                if (answer.thinking.isNotBlank()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics(mergeDescendants = true) {},
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text("Q: ${item.question.prompt}", style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        answer.thinking,
+                                        "A: ${answer.answer} (${answer.confidence.name.lowercase()})",
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontStyle = FontStyle.Italic,
                                         color = colors.onSurfaceVariant,
                                     )
+                                    if (answer.thinking.isNotBlank()) {
+                                        Text(
+                                            answer.thinking,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontStyle = FontStyle.Italic,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1077,7 +1139,9 @@ private fun PropositionList(graph: KnowledgeGraph, modifier: Modifier, onSelect:
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSelect(proposition.id) },
+                    .clickable(role = Role.Button, onClickLabel = "Inspect idea") {
+                        onSelect(proposition.id)
+                    },
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

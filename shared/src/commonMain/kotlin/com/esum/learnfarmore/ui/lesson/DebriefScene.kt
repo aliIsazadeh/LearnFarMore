@@ -46,6 +46,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +62,7 @@ import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.StepCloseReason
 import com.esum.learnfarmore.domain.StepRun
+import com.esum.learnfarmore.ui.accessibility.masteryRingDescription
 import com.esum.learnfarmore.ui.components.RichText
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
@@ -143,7 +149,7 @@ fun DebriefScene(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackToRoadmap) {
-                        Icon(Icons.Default.Close, contentDescription = "Roadmap")
+                        Icon(Icons.Default.Close, contentDescription = "Back to roadmap")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -214,8 +220,15 @@ fun DebriefScene(
             Spacer(Modifier.height(8.dp))
 
             // Hero mastery ring
+            val masteryDesc = masteryRingDescription(
+                mastery = mastery,
+                knowledge = debrief?.knowledge,
+                answeredCount = stats.answered,
+            )
             Box(
-                modifier = Modifier.size(124.dp),
+                modifier = Modifier
+                    .size(124.dp)
+                    .clearAndSetSemantics { contentDescription = masteryDesc },
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -248,6 +261,7 @@ fun DebriefScene(
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.onBackground,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
             )
 
             // AI summary (or quiet skeleton / retry)
@@ -260,7 +274,10 @@ fun DebriefScene(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 debriefing -> Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .semantics { contentDescription = "Generating step summary" },
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -318,13 +335,18 @@ fun DebriefScene(
             }
 
             if (addedStatements.isNotEmpty()) {
+                val addedCount = addedStatements.size
+                val ideasWord = if (addedCount == 1) "idea" else "ideas"
                 Text(
-                    text = "${addedStatements.size} ${if (addedStatements.size == 1) "idea" else "ideas"} added to Knowledge Graph →",
+                    text = "$addedCount $ideasWord added to Knowledge Graph →",
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.primary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenGraph)
+                        .clickable(role = Role.Button, onClick = onOpenGraph)
+                        .clearAndSetSemantics {
+                            contentDescription = "$addedCount $ideasWord added to Knowledge Graph"
+                        }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
@@ -340,7 +362,9 @@ private fun DebriefPointRow(
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {

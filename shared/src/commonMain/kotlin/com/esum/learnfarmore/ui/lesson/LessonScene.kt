@@ -76,8 +76,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +92,8 @@ import com.esum.learnfarmore.data.SessionDisplayMode
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.StepRun
+import com.esum.learnfarmore.ui.accessibility.focusCardCounterDescription
+import com.esum.learnfarmore.ui.accessibility.streakDotsDescription
 import com.esum.learnfarmore.ui.components.RichText
 import com.esum.learnfarmore.ui.session.AnswerDock
 import com.esum.learnfarmore.ui.session.AnswerFeedbackBanner
@@ -139,6 +144,16 @@ fun LessonScene(
     val status = remember(session) { session.status() }
     val askedItems = remember(items) { items.filterIsInstance<TranscriptItem.Asked>() }
     val answeredCount = remember(askedItems) { askedItems.count { it.answer != null } }
+    val gradedCount = remember(askedItems) { askedItems.count { it.answer?.correct != null } }
+    val correctCount = remember(askedItems) { askedItems.count { it.answer?.correct == true } }
+    val streakDescription = remember(correctCount, gradedCount, answeredCount, askedItems.size) {
+        streakDotsDescription(
+            correctCount = correctCount,
+            gradedCount = gradedCount,
+            answeredCount = answeredCount,
+            totalChecks = askedItems.size,
+        )
+    }
     var headerCollapsed by remember(run.runKey) { mutableStateOf(false) }
     val headerScrollConnection = remember {
         object : NestedScrollConnection {
@@ -192,7 +207,8 @@ fun LessonScene(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(horizontal = 8.dp),
+                                        .padding(horizontal = 8.dp)
+                                        .semantics { heading() },
                                 )
                                 IconButton(
                                     onClick = onOpenTangent,
@@ -209,6 +225,7 @@ fun LessonScene(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = colors.onSurfaceVariant,
+                                            modifier = Modifier.clearAndSetSemantics {},
                                         )
                                     }
                                 }
@@ -229,7 +246,13 @@ fun LessonScene(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = headerCollapsed) { headerCollapsed = false }
+                            .let { base ->
+                                if (headerCollapsed) {
+                                    base.clickable(onClickLabel = "Expand lesson header") { headerCollapsed = false }
+                                } else {
+                                    base
+                                }
+                            }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -240,6 +263,13 @@ fun LessonScene(
                             color = colors.onSurfaceVariant,
                         )
                         Row(
+                            modifier = if (askedItems.isNotEmpty()) {
+                                Modifier.semantics(mergeDescendants = true) {
+                                    contentDescription = streakDescription
+                                }
+                            } else {
+                                Modifier
+                            },
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -471,6 +501,7 @@ private fun TangentBottomSheet(
                     Text(
                         text = "Side question",
                         style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() },
                     )
                     Text(
                         text = "Doesn't affect your lesson progress",
@@ -646,6 +677,7 @@ internal fun FocusLessonView(
         if (deck.totalCards > 0) {
             FocusDeckPagerBar(
                 counterLabel = deck.counterLabel,
+                counterDescription = focusCardCounterDescription(deck.currentIndex, deck.totalCards),
                 canGoPrevious = deck.canGoPrevious,
                 canGoNext = deck.canGoNext,
                 onPrevious = {
@@ -825,6 +857,7 @@ private fun FocusStreamingCard(
                     text = "EXPLANATION",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.primary,
+                    modifier = Modifier.semantics { heading() },
                 )
                 StreamingTeacherBlock(streamingText)
             }
@@ -835,6 +868,7 @@ private fun FocusStreamingCard(
 @Composable
 private fun FocusDeckPagerBar(
     counterLabel: String,
+    counterDescription: String,
     canGoPrevious: Boolean,
     canGoNext: Boolean,
     onPrevious: () -> Unit,
@@ -864,7 +898,9 @@ private fun FocusDeckPagerBar(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onSurface,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                    .clearAndSetSemantics { contentDescription = counterDescription },
             )
         }
         FocusPagerPill(
@@ -957,6 +993,7 @@ private fun FocusCardBody(
                             text = "EXPLANATION",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.primary,
+                            modifier = Modifier.semantics { heading() },
                         )
                         RichText(
                             text = item.text,
@@ -994,6 +1031,7 @@ private fun FocusCardBody(
                                 text = purposeLabel(item.question.purpose).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.primary,
+                                modifier = Modifier.semantics { heading() },
                             )
                             RichText(
                                 text = item.question.prompt,
@@ -1032,6 +1070,9 @@ private fun FocusContextCollapsible(
             onClick = { expanded = !expanded },
             shape = RoundedCornerShape(50),
             color = colors.surfaceContainerHigh,
+            modifier = Modifier.semantics {
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            },
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1045,7 +1086,7 @@ private fun FocusContextCollapsible(
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Hide explanation context" else "Show explanation context",
+                    contentDescription = null,
                     tint = colors.primary,
                     modifier = Modifier.size(16.dp),
                 )
