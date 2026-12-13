@@ -11,6 +11,8 @@ data class FocusCard(
     val item: TranscriptItem,
     val recordedNotes: List<String> = emptyList(),
     val precedingExplanation: String? = null,
+    /** Instant MCQ verdict for the immediately preceding answered question in a batch, if any. */
+    val previousAnswerFeedback: AnswerFeedback? = null,
 )
 
 /**
@@ -23,6 +25,7 @@ fun buildFocusCards(items: List<TranscriptItem>): List<FocusCard> {
     val cards = mutableListOf<FocusCard>()
     val pendingRecorded = mutableListOf<String>()
     var lastTeacherText: String? = null
+    var lastAnsweredInBatch: TranscriptItem.Asked? = null
 
     for (item in items) {
         when (item) {
@@ -37,6 +40,7 @@ fun buildFocusCards(items: List<TranscriptItem>): List<FocusCard> {
 
             is TranscriptItem.Teacher -> {
                 lastTeacherText = item.text
+                lastAnsweredInBatch = null
                 cards += FocusCard(
                     key = item.key,
                     item = item,
@@ -46,6 +50,7 @@ fun buildFocusCards(items: List<TranscriptItem>): List<FocusCard> {
             }
 
             is TranscriptItem.Learner -> {
+                lastAnsweredInBatch = null
                 cards += FocusCard(
                     key = item.key,
                     item = item,
@@ -55,13 +60,22 @@ fun buildFocusCards(items: List<TranscriptItem>): List<FocusCard> {
             }
 
             is TranscriptItem.Asked -> {
+                val prevFeedback = if (item.answer == null) {
+                    lastAnsweredInBatch?.let { prev ->
+                        prev.answer?.let { answerFeedback(prev.question, it) }
+                    }
+                } else {
+                    null
+                }
                 cards += FocusCard(
                     key = item.key,
                     item = item,
                     recordedNotes = pendingRecorded.toList(),
                     precedingExplanation = lastTeacherText,
+                    previousAnswerFeedback = prevFeedback,
                 )
                 pendingRecorded.clear()
+                lastAnsweredInBatch = if (item.answer != null) item else null
             }
         }
     }
@@ -95,11 +109,22 @@ data class FocusDeckState(
 fun FocusDeckState.syncWith(items: List<TranscriptItem>): FocusDeckState {
     val newCards = buildFocusCards(items)
     if (newCards.isEmpty()) return FocusDeckState()
+    val firstUnanswered = newCards.indexOfFirst { it.item is TranscriptItem.Asked && it.item.answer == null }
     val shouldAdvanceToLatest = cards.isEmpty() || newCards.size > lastSeenCount
-    val nextIndex = if (shouldAdvanceToLatest) {
-        newCards.lastIndex
-    } else {
-        currentIndex.coerceIn(0, newCards.lastIndex)
+    val previousCurrent = cards.getOrNull(currentIndex)
+    val updatedCurrent = newCards.getOrNull(currentIndex)
+    val previousItem = previousCurrent?.item
+    val updatedItem = updatedCurrent?.item
+    val currentJustAnsweredWithNextPending = previousCurrent != null &&
+        updatedCurrent != null &&
+        previousCurrent.key == updatedCurrent.key &&
+        previousItem is TranscriptItem.Asked && previousItem.answer == null &&
+        updatedItem is TranscriptItem.Asked && updatedItem.answer != null &&
+        firstUnanswered > currentIndex
+    val nextIndex = when {
+        shouldAdvanceToLatest -> if (firstUnanswered >= 0) firstUnanswered else newCards.lastIndex
+        currentJustAnsweredWithNextPending -> firstUnanswered
+        else -> currentIndex.coerceIn(0, newCards.lastIndex)
     }
     val direction = when {
         cards.isEmpty() -> 1

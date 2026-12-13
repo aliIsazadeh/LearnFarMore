@@ -44,13 +44,19 @@ private fun buildTranscript(
                 }
                 is LhMessage.Assistant -> {
                     if (message.text.isNotBlank()) add(TranscriptItem.Teacher("${keyPrefix}m$index", message.text))
+                    var pendingEmitted = false
                     message.toolCalls.forEach { call ->
                         val result = results[call.id]
                         if (result?.isError == true) return@forEach
                         val key = "${keyPrefix}m$index-${call.id}"
                         val question = call.toQuestion()
                         if (question != null) {
-                            add(TranscriptItem.Asked(key, question, result?.let { decodeAnswer(json, it.content) }))
+                            val answer = result?.let { decodeAnswer(json, it.content) }
+                            if (answer == null) {
+                                if (pendingEmitted) return@forEach
+                                pendingEmitted = true
+                            }
+                            add(TranscriptItem.Asked(key, question, answer))
                         } else if (call.name == TeacherTools.RECORD_PROPOSITION && result != null) {
                             call.arguments.string("statement")?.let { add(TranscriptItem.Recorded(key, it)) }
                         }

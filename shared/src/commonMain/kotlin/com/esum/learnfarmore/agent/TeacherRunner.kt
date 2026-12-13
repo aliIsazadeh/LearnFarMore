@@ -46,10 +46,15 @@ class TeacherRunner(
     /** Each turn rewrites the whole graph, so turns from different sessions must not overlap. */
     private val turnLock = Mutex()
 
-    /** Applies [transform] to the stored session without running the teacher (e.g. acknowledging a debrief). */
+    /** Serializes local session updates (such as answering batched questions) with teacher-start inputs. */
+    private val sessionLock = Mutex()
+
+    /** Applies [transform] to the stored session without running the teacher (e.g. acknowledging a debrief or answering a non-final batched question). */
     fun updateSession(sessionId: String, transform: (Session) -> Session) {
         scope.launch {
-            sessions.get(sessionId)?.let { sessions.save(transform(it)) }
+            sessionLock.withLock {
+                sessions.get(sessionId)?.let { sessions.save(transform(it)) }
+            }
         }
     }
 
@@ -138,7 +143,11 @@ class TeacherRunner(
             var result = RunState(turnId = turnId)
             val streamBuffer = StringBuilder()
             try {
-                if (input != null) sessions.get(sessionId)?.let { sessions.save(input(it)) }
+                if (input != null) {
+                    sessionLock.withLock {
+                        sessions.get(sessionId)?.let { sessions.save(input(it)) }
+                    }
+                }
                 result = turnLock.withLock {
                     teach(
                         sessionId = sessionId,
@@ -257,25 +266,27 @@ class TeacherRunner(
                     graph.save(extracted)
                 }
                 // Re-read: the learner may have saved an answer or acknowledged a debrief while extraction ran.
-                sessions.get(sessionId)?.let { latest ->
-                    val withGraph = latest.copy(
-                        graphedThrough = turn.session.messages.size,
-                        usage = latest.usage + extraction.usage,
-                    )
-                    val updated = if (closedRun != null && addedIds.isNotEmpty()) {
-                        withGraph.copy(
-                            stepRuns = withGraph.stepRuns.map {
-                                if (it.stepId == closedRun.stepId && it.attempt == closedRun.attempt) {
-                                    it.copy(addedPropositionIds = (it.addedPropositionIds + addedIds).distinct())
-                                } else {
-                                    it
-                                }
-                            },
+                sessionLock.withLock {
+                    sessions.get(sessionId)?.let { latest ->
+                        val withGraph = latest.copy(
+                            graphedThrough = turn.session.messages.size,
+                            usage = latest.usage + extraction.usage,
                         )
-                    } else {
-                        withGraph
+                        val updated = if (closedRun != null && addedIds.isNotEmpty()) {
+                            withGraph.copy(
+                                stepRuns = withGraph.stepRuns.map {
+                                    if (it.stepId == closedRun.stepId && it.attempt == closedRun.attempt) {
+                                        it.copy(addedPropositionIds = (it.addedPropositionIds + addedIds).distinct())
+                                    } else {
+                                        it
+                                    }
+                                },
+                            )
+                        } else {
+                            withGraph
+                        }
+                        sessions.save(updated)
                     }
-                    sessions.save(updated)
                 }
             }
         }
@@ -290,12 +301,14 @@ class TeacherRunner(
             }
             debriefResult.fold(
                 onSuccess = { res ->
-                    sessions.get(sessionId)?.let { latest ->
-                        val withUsage = latest.copy(usage = latest.usage + res.usage)
-                        if (res.debrief != null) {
-                            sessions.save(withUsage.withStepDebrief(closedRun, res.debrief, addedIds, clock()))
-                        } else {
-                            sessions.save(withUsage)
+                    sessionLock.withLock {
+                        sessions.get(sessionId)?.let { latest ->
+                            val withUsage = latest.copy(usage = latest.usage + res.usage)
+                            if (res.debrief != null) {
+                                sessions.save(withUsage.withStepDebrief(closedRun, res.debrief, addedIds, clock()))
+                            } else {
+                                sessions.save(withUsage)
+                            }
                         }
                     }
                     if (res.debrief == null) {

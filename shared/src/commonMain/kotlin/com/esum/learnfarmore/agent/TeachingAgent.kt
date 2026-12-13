@@ -87,7 +87,12 @@ class TeachingAgent(
         var probeSummary: String? = null
         var practiceResults = state.session.practiceResults
         var graph = state.graph
-        var questionPending = false
+        var acceptedQuestions = 0
+        var batchingChecks = false
+        val marksStepDoneInTurn = teaching && !practice && reply.toolCalls.any { call ->
+            call.name == TeacherTools.SET_STEP_STATUS &&
+                call.arguments.string("status").equals("done", ignoreCase = true)
+        }
         var probes = state.session.messages.filterIsInstance<LhMessage.Assistant>()
             .flatMap { it.toolCalls }.count { it.toQuestion()?.purpose == QuestionPurpose.PROBE }
         val results = mutableListOf<LhMessage.ToolResult>()
@@ -104,16 +109,21 @@ class TeachingAgent(
             val question = call.toQuestion()
             if (question != null) {
                 when {
-                    closedRun != null ->
+                    closedRun != null || marksStepDoneInTurn ->
                         results += LhMessage.ToolResult(call.id, "Step finished. Stop.", isError = true)
                     teaching && !practice && openRun == null && plan.isEmpty() ->
                         results += LhMessage.ToolResult(call.id, "Call set_plan first before asking questions.", isError = true)
                     openRun != null && stepQuestions >= maxStepQuestions -> {
                         results += LhMessage.ToolResult(call.id, "Question limit reached for this step. Wrapping up.", isError = true)
-                        closedRun = openRun
-                        closeReason = StepCloseReason.QUESTION_CAP
+                        if (acceptedQuestions == 0) {
+                            closedRun = openRun
+                            closeReason = StepCloseReason.QUESTION_CAP
+                        }
                     }
-                    questionPending -> results += LhMessage.ToolResult(call.id, "Not shown. Ask one question at a time and wait for its answer.", isError = true)
+                    acceptedQuestions > 0 && (!batchingChecks || question.purpose != QuestionPurpose.CHECK) ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. Ask one question at a time and wait for its answer.", isError = true)
+                    acceptedQuestions >= MAX_BATCH_QUESTIONS ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. Ask at most $MAX_BATCH_QUESTIONS check questions in one turn.", isError = true)
                     practice && question.purpose != QuestionPurpose.PRACTICE ->
                         results += LhMessage.ToolResult(call.id, "In practice, ask_question must use purpose practice.", isError = true)
                     !practice && question.purpose == QuestionPurpose.PRACTICE ->
@@ -127,7 +137,10 @@ class TeachingAgent(
                         statement.isNotBlank() && question.prompt.contains(statement, ignoreCase = true)
                     } -> results += LhMessage.ToolResult(call.id, "Do not name the target proposition in the problem.", isError = true)
                     else -> {
-                        questionPending = true
+                        if (acceptedQuestions == 0) {
+                            batchingChecks = teaching && !practice && question.purpose == QuestionPurpose.CHECK
+                        }
+                        acceptedQuestions++
                         if (question.purpose == QuestionPurpose.PROBE) probes++
                         if (openRun != null) stepQuestions++
                     }
@@ -138,7 +151,7 @@ class TeachingAgent(
                 TeacherTools.PROBE_DONE -> when {
                     practice -> Outcome.error("probe_done is not used in practice.")
                     teaching -> Outcome.error("Probing is already finished. Teach from the summary you were given.")
-                    questionPending || probeSummary != null -> Outcome.error("Call probe_done alone, once, without a question.")
+                    acceptedQuestions > 0 || probeSummary != null -> Outcome.error("Call probe_done alone, once, without a question.")
                     call.arguments.string("summary").isNullOrBlank() -> Outcome.error("probe_done needs a non-empty summary.")
                     else -> Outcome("Probing finished. A teacher takes over.").also { probeSummary = call.arguments.string("summary")?.trim() }
                 }
@@ -244,6 +257,7 @@ class TeachingAgent(
 
     companion object {
         const val DEFAULT_MAX_STEP_QUESTIONS = 6
+        const val MAX_BATCH_QUESTIONS = 3
     }
 
     private fun shouldUpdateReview(messages: List<LhMessage>, propositionId: String): Boolean {

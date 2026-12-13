@@ -4,6 +4,7 @@ import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.domain.LhMessage
+import com.esum.learnfarmore.domain.PlanStep
 import com.esum.learnfarmore.domain.Proposition
 import com.esum.learnfarmore.domain.SessionPhase
 import com.esum.learnfarmore.domain.SessionUsage
@@ -51,10 +52,19 @@ class TeachingAgentTest {
     private fun call(id: String, name: String, arguments: JsonObjectBuilder.() -> Unit) =
         ToolCall(id, name, buildJsonObject(arguments))
 
-    private fun question(id: String, prompt: String = "What is light?") = call(id, TeacherTools.ASK_QUESTION) {
-        put("prompt", prompt)
-        put("purpose", "probe")
-    }
+    private fun question(id: String, prompt: String = "What is light?", purpose: String = "probe") =
+        call(id, TeacherTools.ASK_QUESTION) {
+            put("prompt", prompt)
+            put("purpose", purpose)
+        }
+
+    private fun checkMcq(id: String, prompt: String, correct: String = "A") =
+        call(id, TeacherTools.ASK_QUESTION) {
+            put("prompt", prompt)
+            put("purpose", "check")
+            putJsonArray("options") { add("A"); add("B"); add("C"); add("D") }
+            put("correct_option", correct)
+        }
 
     @Test
     fun pausesOnQuestion() = runTest {
@@ -392,5 +402,185 @@ class TeachingAgentTest {
             events,
         )
         assertEquals(SessionStatus.AwaitingLearner, result.session.status())
+    }
+
+    @Test
+    fun batchedCheckQuestionsProgressLocallyThenResumeTeacher() = runTest {
+        val step = PlanStep("s1", "Short waves scatter more")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session
+                .copy(plan = listOf(step))
+                .withStepRunStarted(step, 100L),
+        )
+        val client = ScriptedClient(
+            ModelReply(
+                "Short wavelengths scatter more strongly.",
+                listOf(
+                    checkMcq("q1", "First check?", "A"),
+                    checkMcq("q2", "Second check?", "B"),
+                    checkMcq("q3", "Third check?", "C"),
+                ),
+            ),
+            ModelReply("All three landed nicely.", emptyList()),
+        )
+
+        val afterBatch = agent(client).run(inStep) {}
+        assertEquals(1, client.requests.size)
+        assertTrue(afterBatch.session.messages.filterIsInstance<LhMessage.ToolResult>().isEmpty())
+
+        val s1 = assertIs<SessionStatus.AwaitingAnswer>(afterBatch.session.status())
+        assertEquals("q1", s1.question.callId)
+
+        // Answer Q1 -> Q2 surfaces locally without a model call
+        val afterQ1 = afterBatch.session.withAnswer(s1.question, LearnerAnswer("A", confidence = Confidence.CONFIDENT), json, now++)
+        val s2 = assertIs<SessionStatus.AwaitingAnswer>(afterQ1.status())
+        assertEquals("q2", s2.question.callId)
+        agent(client).run(afterBatch.copy(session = afterQ1)) {}
+        assertEquals(1, client.requests.size)
+
+        // Answer Q2 -> Q3 surfaces locally without a model call
+        val afterQ2 = afterQ1.withAnswer(s2.question, LearnerAnswer("B", confidence = Confidence.UNSURE), json, now++)
+        val s3 = assertIs<SessionStatus.AwaitingAnswer>(afterQ2.status())
+        assertEquals("q3", s3.question.callId)
+        agent(client).run(afterBatch.copy(session = afterQ2)) {}
+        assertEquals(1, client.requests.size)
+
+        // Answer Q3 -> NeedsTeacher and teacher resumes with all 3 answers
+        val afterQ3 = afterQ2.withAnswer(s3.question, LearnerAnswer("C", confidence = Confidence.CONFIDENT), json, now++)
+        assertEquals(SessionStatus.NeedsTeacher, afterQ3.status())
+
+        val resumed = agent(client).run(afterBatch.copy(session = afterQ3)) {}
+        assertEquals(2, client.requests.size)
+        val sentResults = client.requests[1].takeLast(3).filterIsInstance<LhMessage.ToolResult>()
+        assertEquals(listOf("q1", "q2", "q3"), sentResults.map { it.callId })
+        assertEquals(SessionStatus.AwaitingLearner, resumed.session.status())
+    }
+
+    @Test
+    fun batchedCheckQuestionsRejectMoreThanThree() = runTest {
+        val step = PlanStep("s1", "Step 1")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session
+                .copy(plan = listOf(step))
+                .withStepRunStarted(step, 100L),
+        )
+        val client = ScriptedClient(
+            ModelReply(
+                "Quick checks.",
+                listOf(
+                    checkMcq("q1", "One?"),
+                    checkMcq("q2", "Two?"),
+                    checkMcq("q3", "Three?"),
+                    checkMcq("q4", "Four?"),
+                ),
+            ),
+        )
+
+        val result = agent(client).run(inStep) {}
+        val errors = result.session.messages.filterIsInstance<LhMessage.ToolResult>()
+        assertEquals(1, errors.size)
+        assertEquals("q4", errors.single().callId)
+        assertTrue(errors.single().isError)
+        assertEquals("q1", assertIs<SessionStatus.AwaitingAnswer>(result.session.status()).question.callId)
+    }
+
+    @Test
+    fun rejectsAskQuestionPairedWithSetStepStatusDoneInEitherOrder() = runTest {
+        val step = PlanStep("s1", "Step 1")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session
+                .copy(plan = listOf(step))
+                .withStepRunStarted(step, 100L),
+        )
+        val done = call("d1", TeacherTools.SET_STEP_STATUS) {
+            put("step_id", "s1")
+            put("status", "done")
+        }
+
+        // Order 1: ask_question BEFORE set_step_status done
+        val res1 = agent(ScriptedClient(ModelReply("", listOf(checkMcq("q1", "Check?"), done)))).run(inStep) {}
+        val q1Err = res1.session.messages.filterIsInstance<LhMessage.ToolResult>().first { it.callId == "q1" }
+        assertTrue(q1Err.isError)
+        assertEquals(StepStatus.DONE, res1.session.plan.single().status)
+        assertEquals(null, res1.session.pendingQuestion())
+        assertIs<LessonStage.Debrief>(res1.session.lessonStage())
+
+        // Order 2: set_step_status done BEFORE ask_question
+        val res2 = agent(ScriptedClient(ModelReply("", listOf(done, checkMcq("q2", "Check?"))))).run(inStep) {}
+        val q2Err = res2.session.messages.filterIsInstance<LhMessage.ToolResult>().first { it.callId == "q2" }
+        assertTrue(q2Err.isError)
+        assertEquals(StepStatus.DONE, res2.session.plan.single().status)
+        assertEquals(null, res2.session.pendingQuestion())
+    }
+
+    @Test
+    fun batchedChecksRespectPerStepQuestionCapWithoutClosingWhileAcceptedPending() = runTest {
+        val step = PlanStep("s1", "Step 1")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session
+                .copy(plan = listOf(step))
+                .withStepRunStarted(step, 100L),
+        )
+        val client = ScriptedClient(
+            ModelReply("", listOf(checkMcq("q1", "One?"), checkMcq("q2", "Two?"))),
+            ModelReply("", listOf(checkMcq("q3", "Three?"), checkMcq("q4", "Four?"), checkMcq("q5", "Five?"))),
+        )
+        val cappedAgent = TeachingAgent(client, { now++ }, maxStepQuestions = 4)
+
+        val turn1 = cappedAgent.run(inStep) {}
+        val q1 = assertIs<SessionStatus.AwaitingAnswer>(turn1.session.status()).question
+        val afterQ1 = turn1.session.withAnswer(q1, LearnerAnswer("A", confidence = Confidence.CONFIDENT), json, now++)
+        val q2 = assertIs<SessionStatus.AwaitingAnswer>(afterQ1.status()).question
+        val afterQ2 = afterQ1.withAnswer(q2, LearnerAnswer("A", confidence = Confidence.CONFIDENT), json, now++)
+
+        // 2 questions asked so far; cap is 4. Batch of 3 should accept q3 & q4 and reject q5 without closing run.
+        val turn2 = cappedAgent.run(turn1.copy(session = afterQ2)) {}
+        val rejected = turn2.session.messages.filterIsInstance<LhMessage.ToolResult>().last()
+        assertEquals("q5", rejected.callId)
+        assertTrue(rejected.isError)
+        assertIs<LessonStage.InStep>(turn2.session.lessonStage())
+        assertEquals("q3", assertIs<SessionStatus.AwaitingAnswer>(turn2.session.status()).question.callId)
+    }
+
+    @Test
+    fun practiceAndPredictRemainSingleQuestionPerTurn() = runTest {
+        val (graph, prop) = KnowledgeGraph().add("Blue light scatters more", emptyList(), "s0", 1L)
+        val practiceState = TeachingState(newPracticeSession("p1", listOf(prop.id), graph, 10L), graph)
+        val practiceClient = ScriptedClient(
+            ModelReply(
+                "Try this.",
+                listOf(
+                    question("pq1", "Problem 1?", purpose = "practice"),
+                    question("pq2", "Problem 2?", purpose = "practice"),
+                ),
+            ),
+        )
+        val practiceRes = agent(practiceClient).run(practiceState) {}
+        val practiceErr = practiceRes.session.messages.filterIsInstance<LhMessage.ToolResult>().single()
+        assertEquals("pq2", practiceErr.callId)
+        assertTrue(practiceErr.isError)
+        assertEquals("pq1", assertIs<SessionStatus.AwaitingAnswer>(practiceRes.session.status()).question.callId)
+
+        // Predict during teaching also remains single-question
+        val step = PlanStep("s1", "Step 1")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session
+                .copy(plan = listOf(step))
+                .withStepRunStarted(step, 100L),
+        )
+        val predictClient = ScriptedClient(
+            ModelReply(
+                "Guess first.",
+                listOf(
+                    question("pr1", "Predict 1?", purpose = "predict"),
+                    question("pr2", "Predict 2?", purpose = "predict"),
+                ),
+            ),
+        )
+        val predictRes = agent(predictClient).run(inStep) {}
+        val predictErr = predictRes.session.messages.filterIsInstance<LhMessage.ToolResult>().single()
+        assertEquals("pr2", predictErr.callId)
+        assertTrue(predictErr.isError)
+        assertEquals("pr1", assertIs<SessionStatus.AwaitingAnswer>(predictRes.session.status()).question.callId)
     }
 }

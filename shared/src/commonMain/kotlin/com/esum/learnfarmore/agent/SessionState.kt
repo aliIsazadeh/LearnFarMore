@@ -86,7 +86,9 @@ fun Session.pendingQuestion(): Question? {
     val resolved = messages.subList(index + 1, messages.size)
         .filterIsInstance<LhMessage.ToolResult>()
         .mapTo(HashSet()) { it.callId }
-    return assistant.toolCalls.firstOrNull { it.id !in resolved }?.toQuestion()
+    return assistant.toolCalls.firstNotNullOfOrNull { call ->
+        if (call.id in resolved) null else call.toQuestion()
+    }
 }
 
 fun newSession(id: String, goal: String, now: Long): Session = Session(
