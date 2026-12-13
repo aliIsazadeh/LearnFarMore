@@ -2,7 +2,7 @@
 
 This app is inspired by the desktop agent harness [learnharness](https://github.com/amosblomqvist/learnharness) by Amos Blomqvist.
 
-LearnHarness (mobile) is an independent Kotlin Multiplatform reimplementation of those teaching ideas for Android and iOS. It shares no source with that repository. The desktop app remains the reference for the method: probe, plan a minimal DAG roadmap, teach one reasoning step at a time, check each step, review a post-step debrief, and keep what landed in a knowledge graph.
+LearnFarMore is an independent Kotlin Multiplatform reimplementation of those teaching ideas for Android and iOS. It shares no source with that repository. The desktop app remains the reference for the method: probe, plan a minimal DAG roadmap, teach one reasoning step at a time, check each step, review a post-step debrief, and keep what landed in a knowledge graph.
 
 The theory behind the desktop tutor is in that repo at `docs/teaching-methodology.md`. Its teaching prompts live under `src/agent/prompts/`. This app’s shorter prompts are in `shared/src/commonMain/kotlin/com/esum/learnfarmore/agent/TeachingPrompt.kt` and `PracticePrompt.kt`.
 

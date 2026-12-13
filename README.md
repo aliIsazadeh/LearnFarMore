@@ -1,8 +1,8 @@
-# LearnHarness (mobile)
+# LearnFarMore
 
 A Kotlin Multiplatform app for Android and iOS that uses an AI tutor to move you from what you already understand to a goal you choose. Teaching happens one reasoning step at a time. What you come to hold is kept in a local knowledge graph.
 
-This app is inspired by the desktop harness [learnharness](https://github.com/amosblomqvist/learnharness). It is an independent reimplementation of those teaching ideas and shares no source with that project. How the mobile app compares to the desktop reference is documented in [docs/inspiration.md](docs/inspiration.md).
+Inspired by the teaching methodology of [learnharness](https://github.com/amosblomqvist/learnharness). It is an independent Kotlin Multiplatform implementation and shares no source with that project. How LearnFarMore compares to the desktop reference is documented in [docs/inspiration.md](docs/inspiration.md).
 
 ## What it does
 
@@ -70,6 +70,10 @@ Sync uses a GitHub OAuth App with Device Flow enabled. Create one, then set its 
 
 Custom endpoints should use HTTPS. Plain HTTP is allowed only for local servers: `localhost`, `127.0.0.1`, and the Android emulator host `10.0.2.2` on Android, and local-network hosts on iOS.
 
+## LearnFarMore Cloud (Coming Soon)
+
+Want LearnFarMore without managing your own API keys or GitHub sync? Join the waitlist or share feedback in [GitHub Discussions](https://github.com/aliIsazadeh/LearnHarnessMobile/discussions).
+
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+GNU Affero General Public License v3.0 (`AGPL-3.0-only`). See [LICENSE](LICENSE).
