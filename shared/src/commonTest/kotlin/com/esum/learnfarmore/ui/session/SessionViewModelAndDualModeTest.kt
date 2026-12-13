@@ -90,15 +90,15 @@ class SessionViewModelAndDualModeTest {
         container.sessions.save(session)
 
         val vm = SessionViewModel("s1", container)
-        assertEquals(SessionDisplayMode.CARDS, vm.state.value.displayMode)
+        assertEquals(SessionDisplayMode.FOCUS, vm.state.value.displayMode)
 
         container.settings.save(container.settings.settings.value.copy(defaultSessionMode = SessionDisplayMode.CHAT), null)
         val vmChat = SessionViewModel("s1", container)
         assertEquals(SessionDisplayMode.CHAT, vmChat.state.value.displayMode)
 
-        container.settings.save(container.settings.settings.value.copy(defaultSessionMode = SessionDisplayMode.FOCUS), null)
-        val vmFocus = SessionViewModel("s1", container)
-        assertEquals(SessionDisplayMode.FOCUS, vmFocus.state.value.displayMode)
+        container.settings.save(container.settings.settings.value.copy(defaultSessionMode = SessionDisplayMode.CARDS), null)
+        val vmCards = SessionViewModel("s1", container)
+        assertEquals(SessionDisplayMode.CARDS, vmCards.state.value.displayMode)
     }
 
     @Test
@@ -167,6 +167,46 @@ class SessionViewModelAndDualModeTest {
         assertEquals("", state.draftAnswer)
         assertEquals("", state.draftThinking)
         assertEquals(null, state.draftConfidence)
+    }
+
+    @Test
+    fun dontKnowClearsConfidenceAndSubmitsWithoutSelectingConfidence() = runTest {
+        val ask = ToolCall(
+            "q1",
+            TeacherTools.ASK_QUESTION,
+            buildJsonObject {
+                put("prompt", "Why?")
+                putJsonArray("options") { add("A"); add("B"); add("C"); add("D") }
+                put("correct_option", "A")
+            },
+        )
+        val session = newSession("s-dk", "Goal", 0L).copy(
+            messages = listOf(
+                LhMessage.User("hi"),
+                LhMessage.Assistant("", listOf(ask)),
+            ),
+        )
+        container.sessions.save(session)
+
+        val vm = SessionViewModel("s-dk", container)
+        vm.setDraftAnswer("q1", "B")
+        vm.setDraftConfidence("q1", Confidence.CONFIDENT)
+        assertEquals(Confidence.CONFIDENT, vm.state.value.draftConfidence)
+
+        // Picking "I don't know" clears any prior confidence and submits without requiring confidence
+        vm.setDraftAnswer("q1", TeacherTools.DONT_KNOW)
+        assertEquals(TeacherTools.DONT_KNOW, vm.state.value.draftAnswer)
+        assertEquals(null, vm.state.value.draftConfidence)
+
+        val question = session.pendingQuestion()!!
+        vm.submitDraftAnswer(question)
+
+        val updated = vm.state.first { it.session?.pendingQuestion() == null }
+        assertEquals("", updated.draftAnswer)
+        assertEquals(null, updated.draftConfidence)
+        val asked = updated.session!!.transcript(json).filterIsInstance<TranscriptItem.Asked>().single()
+        assertEquals(TeacherTools.DONT_KNOW, asked.answer?.answer)
+        assertEquals(Confidence.GUESS, asked.answer?.confidence)
     }
 
     @Test

@@ -15,16 +15,21 @@ import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.agent.isCorrect
 import com.esum.learnfarmore.domain.LearnerAnswer
 
-data class AnswerFeedback(val correct: Boolean, val text: String)
+data class AnswerFeedback(
+    val correct: Boolean,
+    val text: String,
+    val explanation: String? = null,
+)
 
 /** Graded locally from the question itself, so it never waits for the teacher or the graph. Null when ungraded. */
 fun answerFeedback(question: Question, answer: LearnerAnswer): AnswerFeedback? {
     val correct = question.isCorrect(answer.answer) ?: return null
     val right = question.correctOption.orEmpty()
+    val explanation = question.explanation
     return when {
-        correct -> AnswerFeedback(true, "Correct")
-        answer.answer.trim() == TeacherTools.DONT_KNOW -> AnswerFeedback(false, "No problem. The answer is: $right")
-        else -> AnswerFeedback(false, "Not quite. The correct answer is: $right")
+        correct -> AnswerFeedback(true, "Correct", explanation)
+        answer.answer.trim() == TeacherTools.DONT_KNOW -> AnswerFeedback(false, "No problem. The answer is: $right", explanation)
+        else -> AnswerFeedback(false, "Not quite. The correct answer is: $right", explanation)
     }
 }
 

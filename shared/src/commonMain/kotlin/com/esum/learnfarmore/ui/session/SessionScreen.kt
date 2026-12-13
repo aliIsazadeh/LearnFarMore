@@ -56,9 +56,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -88,17 +90,24 @@ import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.PlanStep
 import com.esum.learnfarmore.domain.StepRun
 import com.esum.learnfarmore.domain.StepStatus
+import com.esum.learnfarmore.ui.accessibility.focusCardCounterDescription
 import com.esum.learnfarmore.ui.components.RichText
 import com.esum.learnfarmore.ui.lesson.AnswerVerdictHapticEffect
+import com.esum.learnfarmore.ui.lesson.CompactDeckPager
 import com.esum.learnfarmore.ui.lesson.DebriefScene
+import com.esum.learnfarmore.ui.lesson.FocusDeckState
 import com.esum.learnfarmore.ui.lesson.FocusLessonView
 import com.esum.learnfarmore.ui.lesson.LessonScene
+import com.esum.learnfarmore.ui.lesson.goNext
+import com.esum.learnfarmore.ui.lesson.goPrevious
+import com.esum.learnfarmore.ui.lesson.jumpTo
+import com.esum.learnfarmore.ui.lesson.syncWith
 import com.esum.learnfarmore.ui.roadmap.RoadmapScene
 import com.esum.learnfarmore.ui.session.components.AnsweredQuestionCard
 import com.esum.learnfarmore.ui.session.components.ErrorPanel
 import com.esum.learnfarmore.ui.session.components.GraphAddedBanner
 import com.esum.learnfarmore.ui.session.components.SessionCardList
-import com.esum.learnfarmore.ui.session.components.SessionModeSwitch
+import com.esum.learnfarmore.ui.session.components.SessionModeDropdown
 import com.esum.learnfarmore.ui.session.components.StreamingTeacherBlock
 import com.esum.learnfarmore.ui.session.components.ThinkingCard
 import kotlin.math.roundToInt
@@ -274,6 +283,26 @@ private fun ClassicSessionScaffold(
             }
         }
     }
+    val haptics = LocalHapticFeedback.current
+    val items = remember(session.messages) { session.transcript(json) }
+    val status = remember(session) { session.status() }
+    val summary = remember(session, items) { session.summary(items) }
+    val error = state.error
+
+    var savedFocusIndex by rememberSaveable(sessionId) { mutableStateOf(-1) }
+    var focusDeck by remember(sessionId) {
+        val synced = FocusDeckState().syncWith(items)
+        val restored = if (savedFocusIndex in 0 until synced.totalCards) synced.jumpTo(savedFocusIndex) else synced
+        mutableStateOf(restored)
+    }
+    LaunchedEffect(items) {
+        focusDeck = focusDeck.syncWith(items)
+    }
+    LaunchedEffect(focusDeck.currentIndex, focusDeck.totalCards) {
+        if (focusDeck.totalCards > 0) {
+            savedFocusIndex = focusDeck.currentIndex
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -285,6 +314,15 @@ private fun ClassicSessionScaffold(
                 displayMode = state.displayMode,
                 collapsed = headerCollapsed,
                 showRoadmapAction = showRoadmapAction,
+                focusDeck = if (state.displayMode == SessionDisplayMode.FOCUS) focusDeck else null,
+                onPreviousCard = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    focusDeck = focusDeck.goPrevious()
+                },
+                onNextCard = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    focusDeck = focusDeck.goNext()
+                },
                 onBack = onBack,
                 onOpenTrail = onOpenTrail,
                 onBackToRoadmap = onBackToRoadmap,
@@ -293,11 +331,6 @@ private fun ClassicSessionScaffold(
             )
         },
     ) { padding ->
-        val items = remember(session.messages) { session.transcript(json) }
-        val status = remember(session) { session.status() }
-        val summary = remember(session, items) { session.summary(items) }
-        val error = state.error
-
         AnswerVerdictHapticEffect(sessionKey = sessionId, items = items)
 
         Column(
@@ -316,8 +349,7 @@ private fun ClassicSessionScaffold(
             ) { mode ->
                 when (mode) {
                     SessionDisplayMode.FOCUS -> FocusLessonView(
-                        deckKey = sessionId,
-                        items = items,
+                        deck = focusDeck,
                         status = status,
                         running = state.running,
                         streamingText = state.streamingText,
@@ -330,6 +362,14 @@ private fun ClassicSessionScaffold(
                         expandedAnsweredIds = state.expandedAnsweredIds,
                         composerText = state.composerText,
                         continueLabel = if (showRoadmapAction) "Back to roadmap" else "Continue",
+                        onPreviousCard = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            focusDeck = focusDeck.goPrevious()
+                        },
+                        onNextCard = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            focusDeck = focusDeck.goNext()
+                        },
                         onAnswerChange = viewModel::setDraftAnswer,
                         onThinkingChange = viewModel::setDraftThinking,
                         onConfidenceSelect = viewModel::setDraftConfidence,
@@ -471,6 +511,9 @@ private fun SessionCollapsibleHeader(
     displayMode: SessionDisplayMode,
     collapsed: Boolean,
     showRoadmapAction: Boolean,
+    focusDeck: FocusDeckState? = null,
+    onPreviousCard: () -> Unit = {},
+    onNextCard: () -> Unit = {},
     onBack: () -> Unit,
     onOpenTrail: () -> Unit,
     onBackToRoadmap: () -> Unit,
@@ -480,6 +523,7 @@ private fun SessionCollapsibleHeader(
     val colors = MaterialTheme.colorScheme
     val fraction = planProgressFraction(plan)
     val percentage = (fraction * 100f).roundToInt()
+    val showDeckPager = hasSession && focusDeck != null && focusDeck.totalCards > 0
 
     Surface(
         color = colors.surface.copy(alpha = 0.96f),
@@ -495,89 +539,77 @@ private fun SessionCollapsibleHeader(
                 enter = expandVertically(tween(180)) + fadeIn(tween(150)),
                 exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Row 1: Back | Centered Goal | Trail
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = colors.onSurface,
-                            )
-                        }
-                        Text(
-                            text = goal,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 4.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.onSurface,
                         )
-                        if (hasSession) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (showRoadmapAction) {
-                                    TextButton(
-                                        onClick = onBackToRoadmap,
-                                        contentPadding = PaddingValues(horizontal = 8.dp),
-                                    ) {
-                                        Text(
-                                            text = "Roadmap",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
+                    }
+                    Text(
+                        text = goal,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                    )
+                    if (hasSession) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            SessionModeDropdown(
+                                currentMode = displayMode,
+                                onModeSelected = onModeSelected,
+                            )
+                            if (showRoadmapAction) {
                                 TextButton(
-                                    onClick = onOpenTrail,
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                    onClick = onBackToRoadmap,
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
                                 ) {
                                     Text(
-                                        text = "Trail",
+                                        text = "Roadmap",
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
                                 }
                             }
-                        } else {
-                            Box(modifier = Modifier.size(48.dp))
+                            TextButton(
+                                onClick = onOpenTrail,
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                            ) {
+                                Text(
+                                    text = "Trail",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
-                    }
-                    // Row 2: Pill Chat | Cards Switcher
-                    if (hasSession) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            SessionModeSwitch(
-                                currentMode = displayMode,
-                                onModeSelected = onModeSelected,
-                            )
-                        }
+                    } else {
+                        Box(modifier = Modifier.size(48.dp))
                     }
                 }
             }
 
-            // Progress Bar Section: full step label + % when expanded; ONLY progress bar + % when collapsed
             if (hasSession && plan.isNotEmpty()) {
                 if (collapsed) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(onClick = onExpandHeader)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -596,25 +628,56 @@ private fun SessionCollapsibleHeader(
                             fontWeight = FontWeight.SemiBold,
                             color = colors.primary,
                         )
+                        if (showDeckPager) {
+                            CompactDeckPager(
+                                counterLabel = focusDeck.counterLabel,
+                                counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                                canGoPrevious = focusDeck.canGoPrevious,
+                                canGoNext = focusDeck.canGoNext,
+                                onPrevious = onPreviousCard,
+                                onNext = onNextCard,
+                            )
+                        }
                     }
                 } else {
-                    PlanProgressHeader(plan = plan, fraction = fraction, percentage = percentage)
+                    PlanProgressHeader(
+                        plan = plan,
+                        fraction = fraction,
+                        percentage = percentage,
+                        focusDeck = if (showDeckPager) focusDeck else null,
+                        onPreviousCard = onPreviousCard,
+                        onNextCard = onNextCard,
+                    )
                 }
-            } else if (hasSession && collapsed) {
+            } else if (hasSession && (collapsed || showDeckPager)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onExpandHeader)
+                        .let { base -> if (collapsed) base.clickable(onClick = onExpandHeader) else base }
                         .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "$percentage%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.primary,
-                    )
+                    if (collapsed) {
+                        Text(
+                            text = "$percentage%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                        )
+                    } else {
+                        Box(modifier = Modifier.weight(1f))
+                    }
+                    if (showDeckPager) {
+                        CompactDeckPager(
+                            counterLabel = focusDeck.counterLabel,
+                            counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                            canGoPrevious = focusDeck.canGoPrevious,
+                            canGoNext = focusDeck.canGoNext,
+                            onPrevious = onPreviousCard,
+                            onNext = onNextCard,
+                        )
+                    }
                 }
             }
 
@@ -628,6 +691,9 @@ private fun PlanProgressHeader(
     plan: List<PlanStep>,
     fraction: Float,
     percentage: Int,
+    focusDeck: FocusDeckState? = null,
+    onPreviousCard: () -> Unit = {},
+    onNextCard: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val activeIndex = plan.indexOfFirst { it.status == StepStatus.ACTIVE }
@@ -641,7 +707,7 @@ private fun PlanProgressHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
@@ -659,18 +725,33 @@ private fun PlanProgressHeader(
                     .weight(1f)
                     .padding(end = 8.dp),
             )
-            Text(
-                text = "$percentage%",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.primary,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "$percentage%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                )
+                if (focusDeck != null) {
+                    CompactDeckPager(
+                        counterLabel = focusDeck.counterLabel,
+                        counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                        canGoPrevious = focusDeck.canGoPrevious,
+                        canGoNext = focusDeck.canGoNext,
+                        onPrevious = onPreviousCard,
+                        onNext = onNextCard,
+                    )
+                }
+            }
         }
         LinearProgressIndicator(
             progress = { fraction },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(5.dp)
                 .clip(RoundedCornerShape(50)),
             color = colors.primary,
             trackColor = colors.secondaryContainer,
@@ -908,11 +989,16 @@ internal fun AnswerDock(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
+            val isDontKnow = answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.alpha(if (isDontKnow) 0.4f else 1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Confidence.entries.forEach { value ->
                         FilterChip(
-                            selected = confidence == value,
+                            selected = !isDontKnow && confidence == value,
+                            enabled = !isDontKnow,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onConfidenceSelect(value)
@@ -926,7 +1012,7 @@ internal fun AnswerDock(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSubmit()
                     },
-                    enabled = hasAnswer && confidence != null,
+                    enabled = hasAnswer && (isDontKnow || confidence != null),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),

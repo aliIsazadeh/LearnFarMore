@@ -9,6 +9,7 @@ import com.esum.learnfarmore.agent.SessionStatus
 import com.esum.learnfarmore.agent.TangentMessage
 import com.esum.learnfarmore.agent.TangentResponder
 import com.esum.learnfarmore.agent.TeacherRunner.RunState
+import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.agent.friendlyError
 import com.esum.learnfarmore.agent.newPracticeSession
 import com.esum.learnfarmore.agent.openStepRun
@@ -67,7 +68,7 @@ class SessionViewModel(
         val debriefError: String? = null,
         val viewingRoadmap: Boolean = false,
         val forceClassicChat: Boolean = false,
-        val displayMode: SessionDisplayMode = SessionDisplayMode.CARDS,
+        val displayMode: SessionDisplayMode = SessionDisplayMode.FOCUS,
         val draftQuestionId: String? = null,
         val draftAnswer: String = "",
         val draftThinking: String = "",
@@ -330,7 +331,14 @@ class SessionViewModel(
     }
 
     fun setDraftAnswer(questionId: String, value: String) {
-        draftState.update { syncDraftForQuestion(it, questionId).copy(draftAnswer = value) }
+        draftState.update { current ->
+            val synced = syncDraftForQuestion(current, questionId)
+            val isDontKnow = value.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+            synced.copy(
+                draftAnswer = value,
+                draftConfidence = if (isDontKnow) null else synced.draftConfidence,
+            )
+        }
     }
 
     fun setDraftThinking(questionId: String, value: String) {
@@ -359,8 +367,9 @@ class SessionViewModel(
     fun submitDraftAnswer(question: Question) {
         val synced = syncDraftForQuestion(draftState.value, question.callId)
         val answerText = synced.draftAnswer.trim()
-        val confidence = synced.draftConfidence ?: return
         if (answerText.isBlank()) return
+        val isDontKnow = answerText.equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+        val confidence = if (isDontKnow) Confidence.GUESS else synced.draftConfidence ?: return
         val thinkingText = synced.draftThinking.trim()
         draftState.update {
             it.copy(

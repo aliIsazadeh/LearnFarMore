@@ -47,6 +47,11 @@ object TeacherTools {
                         "The app grades the pick with it, shows the learner the verdict and the right answer at once, and " +
                         "returns \"correct\": true or false in the answer. Do not repeat the verdict at length in your next message.",
                 ),
+                "explanation" to stringSchema(
+                    "Required whenever options is given: 1–2 concise plain sentences explaining why the correct option is " +
+                        "right and why the common wrong options miss the point. Shown immediately inline on the same card if " +
+                        "the learner answers wrong or chooses I don't know.",
+                ),
             ),
         ),
         ToolSpec(
@@ -216,6 +221,8 @@ data class Question(
     val options: List<String>,
     /** One of [options], set only when the model named it; null for free-text questions. */
     val correctOption: String? = null,
+    /** Concise inline rationale shown immediately when a graded answer is missed; null for legacy/free-text questions. */
+    val explanation: String? = null,
 )
 
 /** True or false for a graded multiple-choice answer; null when the question has no graded answer. */
@@ -230,7 +237,8 @@ fun ToolCall.toQuestion(): Question? {
     val options = arguments.strings("options").filter { it.isNotBlank() }
     val named = arguments.string("correct_option")?.trim()
     val correct = named?.let { wanted -> options.firstOrNull { it.trim().equals(wanted, ignoreCase = true) } }
-    return Question(id, prompt.trim(), purpose, options, correct)
+    val explanation = arguments.string("explanation")?.trim()?.takeIf { it.isNotBlank() }
+    return Question(id, prompt.trim(), purpose, options, correct, explanation)
 }
 
 internal fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull

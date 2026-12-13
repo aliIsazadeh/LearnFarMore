@@ -226,7 +226,7 @@ class FocusDeckTest {
             resolveFocusBottomBar(deck, SessionStatus.AwaitingAnswer(q2), running = false, error = null, missingKey = false),
         )
 
-        // Answer Q2 locally -> Q3 appears with Q2's instant MCQ feedback and no Thinking state
+        // Answer Q2 (wrong) -> stays on Q2 with pendingReviewCardKey so learner sees inline Why explanation
         deck = deck.syncWith(
             listOf(
                 exp,
@@ -235,8 +235,19 @@ class FocusDeckTest {
                 TranscriptItem.Asked("k3", q3, null),
             ),
         )
+        assertEquals(2, deck.currentIndex)
+        assertEquals("k2", deck.currentCard?.key)
+        assertEquals("k2", deck.pendingReviewCardKey)
+        assertEquals(
+            FocusBottomBarMode.NextCard,
+            resolveFocusBottomBar(deck, SessionStatus.AwaitingAnswer(q3), running = false, error = null, missingKey = false),
+        )
+
+        // Tapping Continue/Next clears review lock and advances to Q3
+        deck = deck.goNext()
         assertEquals(3, deck.currentIndex)
         assertEquals(1, deck.navigationDirection)
+        assertNull(deck.pendingReviewCardKey)
         assertEquals("k3", deck.currentCard?.key)
         assertEquals(false, deck.currentCard?.previousAnswerFeedback?.correct)
         assertEquals(
@@ -287,5 +298,36 @@ class FocusDeckTest {
         )
         assertEquals(2, deck.currentIndex)
         assertEquals("k2", deck.currentCard?.key)
+    }
+
+    @Test
+    fun wrongAnswerStaysOnSameCardEvenWhenFollowUpTeacherCardArrives() {
+        val q1 = mcqQuestion("q1", correct = "B")
+        val wrong = LearnerAnswer("A", "", Confidence.UNSURE, correct = false)
+
+        var deck = FocusDeckState().syncWith(listOf(TranscriptItem.Asked("k1", q1, null)))
+        assertEquals(0, deck.currentIndex)
+
+        // Wrong answer lands -> stays on k1 with pendingReviewCardKey set
+        deck = deck.syncWith(listOf(TranscriptItem.Asked("k1", q1, wrong)))
+        assertEquals(0, deck.currentIndex)
+        assertEquals("k1", deck.pendingReviewCardKey)
+
+        // Teacher follow-up message arrives -> deck MUST stay on k1 until user taps Next
+        val followUp = TranscriptItem.Teacher("t2", "Next idea.")
+        deck = deck.syncWith(listOf(TranscriptItem.Asked("k1", q1, wrong), followUp))
+        assertEquals(0, deck.currentIndex)
+        assertEquals("k1", deck.currentCard?.key)
+        assertEquals("k1", deck.pendingReviewCardKey)
+        assertEquals(
+            FocusBottomBarMode.NextCard,
+            resolveFocusBottomBar(deck, SessionStatus.AwaitingLearner, running = false, error = null, missingKey = false),
+        )
+
+        // User taps Next -> advances to followUp and clears pendingReviewCardKey
+        deck = deck.goNext()
+        assertEquals(1, deck.currentIndex)
+        assertEquals("t2", deck.currentCard?.key)
+        assertNull(deck.pendingReviewCardKey)
     }
 }
