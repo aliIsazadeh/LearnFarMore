@@ -1,4 +1,4 @@
-# LearnHarness Android R8 / ProGuard rules
+# LearnFarMore Android R8 / ProGuard rules
 # Keep rules are intentionally minimal and scoped to runtime reflection / serialization needs.
 
 # Preserve generic signatures, annotations, and inner-class metadata required by

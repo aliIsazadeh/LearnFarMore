@@ -4,7 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.unit.dp
-import com.esum.learnfarmore.ui.components.LearnHarnessLoadingIndicator
+import com.esum.learnfarmore.ui.components.LearnFarMoreLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -27,7 +27,7 @@ import com.esum.learnfarmore.ui.onboarding.OnboardingScreen
 import com.esum.learnfarmore.ui.onboarding.shouldShowOnboarding
 import com.esum.learnfarmore.ui.session.SessionScreen
 import com.esum.learnfarmore.ui.settings.SettingsScreen
-import com.esum.learnfarmore.ui.theme.LearnHarnessTheme
+import com.esum.learnfarmore.ui.theme.LearnFarMoreTheme
 import com.esum.learnfarmore.ui.trail.TrailScreen
 import kotlinx.serialization.Serializable
 
@@ -54,7 +54,7 @@ fun App(container: AppContainer) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    LearnHarnessTheme(
+    LearnFarMoreTheme(
         darkTheme = darkTheme,
         fontScale = settings.fontSize.scale,
         themeStyle = settings.themeStyle,
@@ -86,7 +86,7 @@ fun App(container: AppContainer) {
                 AppNavigation(container, openSettings)
             } else {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    LearnHarnessLoadingIndicator(size = 50.dp)
+                    LearnFarMoreLoadingIndicator(size = 50.dp)
                 }
             }
         }

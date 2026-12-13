@@ -66,7 +66,7 @@ import com.esum.learnfarmore.agent.currentStep
 import com.esum.learnfarmore.agent.newPracticeSession
 import com.esum.learnfarmore.agent.newSession
 import com.esum.learnfarmore.agent.practiceTargets
-import com.esum.learnfarmore.ui.components.LearnHarnessLogoMark
+import com.esum.learnfarmore.ui.components.LearnFarMoreLogoMark
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.SessionKind
 import com.esum.learnfarmore.domain.StepStatus
@@ -129,9 +129,9 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        LearnHarnessLogoMark(size = 24.dp)
+                        LearnFarMoreLogoMark(size = 24.dp)
                         Text(
-                            text = "LearnHarness",
+                            text = "LearnFarMore",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -348,7 +348,7 @@ private fun SetupCard(onOpenSettings: () -> Unit) {
                 }
             }
             Text(
-                text = "LearnHarness uses your own API key. It's stored encrypted on this device and sent only to your provider.",
+                text = "LearnFarMore uses your own API key. It's stored encrypted on this device and sent only to your provider.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(

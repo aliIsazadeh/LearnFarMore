@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.esum.learnfarmore.data.NormalAccentColor
 import com.esum.learnfarmore.data.ThemeStyle
 
-val LearnHarnessLightColors = lightColorScheme(
+val LearnFarMoreLightColors = lightColorScheme(
     primary = Color(0xFF8A5A3B),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFF0DCC8),
@@ -50,7 +50,7 @@ val LearnHarnessLightColors = lightColorScheme(
     onErrorContainer = Color(0xFF410E0B),
 )
 
-val LearnHarnessDarkColors = darkColorScheme(
+val LearnFarMoreDarkColors = darkColorScheme(
     primary = Color(0xFFD4A27F),
     onPrimary = Color(0xFF3B2414),
     primaryContainer = Color(0xFF473224),
@@ -82,7 +82,7 @@ val LearnHarnessDarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFF9DEDC),
 )
 
-val LearnHarnessShapes = Shapes(
+val LearnFarMoreShapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(24.dp),
@@ -110,8 +110,8 @@ private val FocusShapes = Shapes(
     extraLarge = RoundedCornerShape(50),
 )
 
-fun learnHarnessShapes(style: ThemeStyle): Shapes = when (style) {
-    ThemeStyle.NORMAL, ThemeStyle.DIGITAL_ART -> LearnHarnessShapes
+fun learnFarMoreShapes(style: ThemeStyle): Shapes = when (style) {
+    ThemeStyle.NORMAL, ThemeStyle.DIGITAL_ART -> LearnFarMoreShapes
     ThemeStyle.SCI_FI -> SciFiShapes
     ThemeStyle.HIGH_CONTRAST -> HighContrastShapes
     ThemeStyle.FOCUS -> FocusShapes
@@ -385,8 +385,8 @@ fun accentSwatchColor(accent: NormalAccentColor): Color = when (accent) {
 }
 
 fun normalLightColorScheme(accent: NormalAccentColor): ColorScheme = when (accent) {
-    NormalAccentColor.ROASTED_PECAN -> LearnHarnessLightColors
-    NormalAccentColor.SAGE_MOSS -> LearnHarnessLightColors.copy(
+    NormalAccentColor.ROASTED_PECAN -> LearnFarMoreLightColors
+    NormalAccentColor.SAGE_MOSS -> LearnFarMoreLightColors.copy(
         primary = Color(0xFF375436),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFDCEAD9),
@@ -396,42 +396,42 @@ fun normalLightColorScheme(accent: NormalAccentColor): ColorScheme = when (accen
         tertiaryContainer = Color(0xFFF0DCC8),
         onTertiaryContainer = Color(0xFF3B2414),
     )
-    NormalAccentColor.OCEAN_SLATE -> LearnHarnessLightColors.copy(
+    NormalAccentColor.OCEAN_SLATE -> LearnFarMoreLightColors.copy(
         primary = Color(0xFF3B5F7A),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFD7E6F2),
         onPrimaryContainer = Color(0xFF13293A),
         secondary = Color(0xFF5C7182),
     )
-    NormalAccentColor.TERRACOTTA_CLAY -> LearnHarnessLightColors.copy(
+    NormalAccentColor.TERRACOTTA_CLAY -> LearnFarMoreLightColors.copy(
         primary = Color(0xFFB85D43),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFF7DFD7),
         onPrimaryContainer = Color(0xFF461A0E),
         secondary = Color(0xFF876257),
     )
-    NormalAccentColor.AMBER_OCHRE -> LearnHarnessLightColors.copy(
+    NormalAccentColor.AMBER_OCHRE -> LearnFarMoreLightColors.copy(
         primary = Color(0xFFB57C2E),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFF7E8CF),
         onPrimaryContainer = Color(0xFF3E2607),
         secondary = Color(0xFF826C4E),
     )
-    NormalAccentColor.DEEP_PLUM -> LearnHarnessLightColors.copy(
+    NormalAccentColor.DEEP_PLUM -> LearnFarMoreLightColors.copy(
         primary = Color(0xFF6B425E),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFEFE0EA),
         onPrimaryContainer = Color(0xFF2E1426),
         secondary = Color(0xFF755D6D),
     )
-    NormalAccentColor.COBALT_INK -> LearnHarnessLightColors.copy(
+    NormalAccentColor.COBALT_INK -> LearnFarMoreLightColors.copy(
         primary = Color(0xFF354F8C),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFDCE4F7),
         onPrimaryContainer = Color(0xFF112045),
         secondary = Color(0xFF586580),
     )
-    NormalAccentColor.CHARCOAL_STONE -> LearnHarnessLightColors.copy(
+    NormalAccentColor.CHARCOAL_STONE -> LearnFarMoreLightColors.copy(
         primary = Color(0xFF4A4542),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFE6E2DF),
@@ -441,8 +441,8 @@ fun normalLightColorScheme(accent: NormalAccentColor): ColorScheme = when (accen
 }
 
 fun normalDarkColorScheme(accent: NormalAccentColor): ColorScheme = when (accent) {
-    NormalAccentColor.ROASTED_PECAN -> LearnHarnessDarkColors
-    NormalAccentColor.SAGE_MOSS -> LearnHarnessDarkColors.copy(
+    NormalAccentColor.ROASTED_PECAN -> LearnFarMoreDarkColors
+    NormalAccentColor.SAGE_MOSS -> LearnFarMoreDarkColors.copy(
         primary = Color(0xFF95C492),
         onPrimary = Color(0xFF142614),
         primaryContainer = Color(0xFF243B23),
@@ -452,42 +452,42 @@ fun normalDarkColorScheme(accent: NormalAccentColor): ColorScheme = when (accent
         tertiaryContainer = Color(0xFF473224),
         onTertiaryContainer = Color(0xFFF2E8DF),
     )
-    NormalAccentColor.OCEAN_SLATE -> LearnHarnessDarkColors.copy(
+    NormalAccentColor.OCEAN_SLATE -> LearnFarMoreDarkColors.copy(
         primary = Color(0xFF8FB8D6),
         onPrimary = Color(0xFF13293A),
         primaryContainer = Color(0xFF21394D),
         onPrimaryContainer = Color(0xFFD7E6F2),
         secondary = Color(0xFFA1B4C4),
     )
-    NormalAccentColor.TERRACOTTA_CLAY -> LearnHarnessDarkColors.copy(
+    NormalAccentColor.TERRACOTTA_CLAY -> LearnFarMoreDarkColors.copy(
         primary = Color(0xFFE59982),
         onPrimary = Color(0xFF461A0E),
         primaryContainer = Color(0xFF52271B),
         onPrimaryContainer = Color(0xFFF7DFD7),
         secondary = Color(0xFFC4A197),
     )
-    NormalAccentColor.AMBER_OCHRE -> LearnHarnessDarkColors.copy(
+    NormalAccentColor.AMBER_OCHRE -> LearnFarMoreDarkColors.copy(
         primary = Color(0xFFE2B56E),
         onPrimary = Color(0xFF3E2607),
         primaryContainer = Color(0xFF4B3310),
         onPrimaryContainer = Color(0xFFF7E8CF),
         secondary = Color(0xFFC2AE91),
     )
-    NormalAccentColor.DEEP_PLUM -> LearnHarnessDarkColors.copy(
+    NormalAccentColor.DEEP_PLUM -> LearnFarMoreDarkColors.copy(
         primary = Color(0xFFC89BB9),
         onPrimary = Color(0xFF2E1426),
         primaryContainer = Color(0xFF412438),
         onPrimaryContainer = Color(0xFFEFE0EA),
         secondary = Color(0xFFB89FB0),
     )
-    NormalAccentColor.COBALT_INK -> LearnHarnessDarkColors.copy(
+    NormalAccentColor.COBALT_INK -> LearnFarMoreDarkColors.copy(
         primary = Color(0xFF8FA8E0),
         onPrimary = Color(0xFF112045),
         primaryContainer = Color(0xFF1F3059),
         onPrimaryContainer = Color(0xFFDCE4F7),
         secondary = Color(0xFFA3AFC9),
     )
-    NormalAccentColor.CHARCOAL_STONE -> LearnHarnessDarkColors.copy(
+    NormalAccentColor.CHARCOAL_STONE -> LearnFarMoreDarkColors.copy(
         primary = Color(0xFFB8B0AA),
         onPrimary = Color(0xFF1F1C1A),
         primaryContainer = Color(0xFF36322F),
@@ -496,7 +496,7 @@ fun normalDarkColorScheme(accent: NormalAccentColor): ColorScheme = when (accent
     )
 }
 
-fun learnHarnessColorScheme(
+fun learnFarMoreColorScheme(
     style: ThemeStyle,
     darkTheme: Boolean,
     normalAccent: NormalAccentColor = NormalAccentColor.ROASTED_PECAN,
@@ -560,7 +560,7 @@ fun themePreviewPalette(
     )
 }
 
-fun learnHarnessTypography(
+fun learnFarMoreTypography(
     fontScale: Float = 1f,
     style: ThemeStyle = ThemeStyle.NORMAL,
 ): Typography {
@@ -621,10 +621,10 @@ fun learnHarnessTypography(
     )
 }
 
-val LearnHarnessTypography = learnHarnessTypography(1f)
+val LearnFarMoreTypography = learnFarMoreTypography(1f)
 
 @Composable
-fun LearnHarnessTheme(
+fun LearnFarMoreTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     fontScale: Float = 1f,
     themeStyle: ThemeStyle = ThemeStyle.NORMAL,
@@ -632,13 +632,13 @@ fun LearnHarnessTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        colorScheme = learnHarnessColorScheme(
+        colorScheme = learnFarMoreColorScheme(
             style = themeStyle,
             darkTheme = darkTheme,
             normalAccent = normalAccentColor,
         ),
-        shapes = learnHarnessShapes(themeStyle),
-        typography = learnHarnessTypography(fontScale = fontScale, style = themeStyle),
+        shapes = learnFarMoreShapes(themeStyle),
+        typography = learnFarMoreTypography(fontScale = fontScale, style = themeStyle),
         content = content,
     )
 }

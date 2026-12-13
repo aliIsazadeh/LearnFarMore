@@ -20,11 +20,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.data.SessionDisplayMode
@@ -109,6 +112,26 @@ internal fun SettingsHubScreen(
             badge = null,
             onClick = onOpenStudyAndSync,
         )
+
+        val uriHandler = LocalUriHandler.current
+        SettingsSectionCard(title = "LearnFarMore Cloud & About") {
+            Text(
+                text = "Want LearnFarMore without managing API keys or GitHub sync? Join the Cloud waitlist or share feedback.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = { uriHandler.openUri(AppLinks.CLOUD_WAITLIST_URL) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Join Cloud waitlist & feedback")
+            }
+            TextButton(
+                onClick = { uriHandler.openUri(AppLinks.SOURCE_REPO_URL) },
+            ) {
+                Text("Source code (AGPL-3.0)")
+            }
+        }
 
         Spacer(Modifier.height(4.dp))
 

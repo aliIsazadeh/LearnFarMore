@@ -9,7 +9,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val container = (application as LearnHarnessApplication).container
+        val container = (application as LearnFarMoreApplication).container
         setContent {
             App(container)
         }

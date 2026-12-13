@@ -14,7 +14,7 @@ import platform.Foundation.NSUserDomainMask
 @OptIn(ExperimentalForeignApi::class)
 private val container: AppContainer by lazy {
     val documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).first() as String
-    val data = NSURL.fileURLWithPath("$documents/learnharness", isDirectory = true)
+    val data = NSURL.fileURLWithPath("$documents/learnfarmore", isDirectory = true)
     NSFileManager.defaultManager.createDirectoryAtURL(data, withIntermediateDirectories = true, attributes = null, error = null)
     data.setResourceValue(NSNumber(bool = true), forKey = NSURLIsExcludedFromBackupKey, error = null)
     AppContainer(documents, KeychainSecretStore())

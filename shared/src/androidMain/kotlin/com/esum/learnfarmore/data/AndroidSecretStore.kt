@@ -59,9 +59,9 @@ class AndroidSecretStore(context: Context) : SecretStore {
     }
 
     private companion object {
-        const val PREFS = "learnharness_secrets"
+        const val PREFS = "learnfarmore_secrets"
         const val KEYSTORE = "AndroidKeyStore"
-        const val ALIAS = "learnharness_api_keys"
+        const val ALIAS = "learnfarmore_api_keys"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TAG_BITS = 128

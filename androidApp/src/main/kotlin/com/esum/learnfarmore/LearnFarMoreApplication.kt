@@ -7,12 +7,12 @@ import com.esum.learnfarmore.data.AndroidSecretStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 
-class LearnHarnessApplication : Application() {
+class LearnFarMoreApplication : Application() {
     val container: AppContainer by lazy {
         val httpClient = HttpClient(OkHttp) {
             installDefaultTimeouts()
             engine {
-                addInterceptor(ChuckerInterceptor(this@LearnHarnessApplication))
+                addInterceptor(ChuckerInterceptor(this@LearnFarMoreApplication))
             }
         }
         AppContainer(filesDir.absolutePath, AndroidSecretStore(this), http = httpClient)

@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import com.esum.learnfarmore.ui.components.LearnHarnessLoadingIndicator
+import com.esum.learnfarmore.ui.components.LearnFarMoreLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -210,7 +210,7 @@ fun ThinkingCard(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LearnHarnessLoadingIndicator(
+            LearnFarMoreLoadingIndicator(
                 size = 26.dp,
             )
             Spacer(modifier = Modifier.width(12.dp))
