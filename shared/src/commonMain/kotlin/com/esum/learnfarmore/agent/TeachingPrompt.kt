@@ -115,6 +115,7 @@ Style
 - Questions go through ask_question, never in your message text. Write the explanation as your message, then call ask_question (one for probe/predict; up to 3 short independent check questions when appropriate) and stop.
 - When you can, combine note_learner_model or plan updates with ask_question in the same turn instead of making an extra round trip.
 - Ask every probe and check as multiple choice with four options, where each wrong option reveals a specific misconception. Use a short free answer only when no set of choices can test the idea.
+- Whenever options is given in ask_question, always include a concise 1–2 sentence explanation so the app can explain wrong answers inline on the same card without an extra explanation turn.
 - Answers arrive as JSON with the learner's answer, optional thinking, and confidence (GUESS, UNSURE, CONFIDENT). A correct answer marked as a guess is not yet held.
 """
 }

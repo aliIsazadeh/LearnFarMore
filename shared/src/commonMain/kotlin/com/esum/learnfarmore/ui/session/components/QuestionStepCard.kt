@@ -12,12 +12,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,9 +52,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.agent.Question
+import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.agent.displayOptions
 import com.esum.learnfarmore.agent.isCorrect
 import com.esum.learnfarmore.domain.Confidence
@@ -153,7 +159,8 @@ fun AnsweredQuestionCard(
     val choices = remember(question.callId, question.options) {
         optionsWithDontKnow(question.displayOptions())
     }
-    val hasExpandableDetail = answer.thinking.isNotBlank() || (feedback != null && !feedback.correct)
+    val hasExpandableDetail = answer.thinking.isNotBlank()
+    val showInlineWhy = feedback != null && !feedback.correct && choices.isNotEmpty()
 
     Surface(
         modifier = modifier
@@ -186,7 +193,7 @@ fun AnsweredQuestionCard(
                 }
                 val statusSuffix = when (feedback?.correct) {
                     true -> " · CORRECT"
-                    false -> " · REVIEW"
+                    false -> " · NOT QUITE"
                     null -> ""
                 }
                 Surface(
@@ -233,6 +240,7 @@ fun AnsweredQuestionCard(
                 val normalizedCorrect = question.correctOption?.trim()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     choices.forEachIndexed { index, option ->
+                        val isDontKnowOption = option == TeacherTools.DONT_KNOW
                         val isOptionCorrect = normalizedCorrect != null && option.trim() == normalizedCorrect
                         val isLearnerPick = option.trim() == normalizedAnswer
                         val isWrongPick = isLearnerPick && question.isCorrect(answer.answer) == false
@@ -271,24 +279,27 @@ fun AnsweredQuestionCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(badgeContainer),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = letter,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = badgeText,
-                                    )
+                                if (!isDontKnowOption) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(badgeContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = letter,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = badgeText,
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = option,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (isOptionCorrect || isLearnerPick) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (isOptionCorrect || isLearnerPick) colors.onSurface else colors.onSurfaceVariant,
+                                    textAlign = if (isDontKnowOption && !isWrongPick) TextAlign.Center else TextAlign.Start,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (isOptionCorrect) {
@@ -327,7 +338,13 @@ fun AnsweredQuestionCard(
                 feedback?.let { AnswerFeedbackBanner(it) }
             }
 
-            // Collapsible "Why / Your thinking" pill trigger (Card Option C)
+            // Inline "WHY" explanation immediately visible when an MCQ is missed
+            if (showInlineWhy) {
+                val whyText = question.explanation?.takeIf { it.isNotBlank() } ?: feedback.text
+                InlineWhyCallout(whyText = whyText)
+            }
+
+            // Collapsible "Your reasoning" pill trigger when learner added thinking notes
             if (hasExpandableDetail) {
                 Surface(
                     onClick = onToggleExpand,
@@ -340,7 +357,7 @@ fun AnsweredQuestionCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = if (answer.thinking.isNotBlank()) "Your reasoning" else "Answer note",
+                            text = "Your reasoning",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.primary,
                         )
@@ -362,26 +379,12 @@ fun AnsweredQuestionCard(
                         shape = RoundedCornerShape(12.dp),
                         color = colors.surfaceContainerLow,
                     ) {
-                        Column(
+                        Text(
+                            text = answer.thinking,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (feedback != null && !feedback.correct) {
-                                Text(
-                                    text = feedback.text,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.error,
-                                )
-                            }
-                            if (answer.thinking.isNotBlank()) {
-                                Text(
-                                    text = answer.thinking,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -408,6 +411,7 @@ fun ActiveQuestionCard(
     }
     var showNoteField by remember(question.callId) { mutableStateOf(draftThinking.isNotBlank()) }
     val hasAnswer = draftAnswer.isNotBlank()
+    val isDontKnow = draftAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
 
     Surface(
         modifier = modifier
@@ -433,51 +437,11 @@ fun ActiveQuestionCard(
                 color = colors.onSurface,
             )
             if (choices.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    choices.forEachIndexed { index, option ->
-                        val selected = draftAnswer == option
-                        Surface(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onAnswerChange(option)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) colors.primary else colors.outlineVariant,
-                            ),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (selected) colors.primary else colors.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = optionLetter(index),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                                    )
-                                }
-                                Text(
-                                    text = option,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
+                QuestionChoicesColumn(
+                    choices = choices,
+                    selectedAnswer = draftAnswer,
+                    onOptionSelect = onAnswerChange,
+                )
             } else {
                 OutlinedTextField(
                     value = draftAnswer,
@@ -536,11 +500,16 @@ fun ActiveQuestionCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.onSurfaceVariant,
                         )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(if (isDontKnow) 0.4f else 1f),
+                        ) {
                             Confidence.entries.forEachIndexed { index, value ->
-                                val selected = draftConfidence == value
+                                val selected = !isDontKnow && draftConfidence == value
                                 SegmentedButton(
                                     selected = selected,
+                                    enabled = !isDontKnow,
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onConfidenceSelect(value)
@@ -574,7 +543,7 @@ fun ActiveQuestionCard(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onSubmit()
                         },
-                        enabled = hasAnswer && draftConfidence != null,
+                        enabled = hasAnswer && (isDontKnow || draftConfidence != null),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
@@ -591,6 +560,128 @@ fun ActiveQuestionCard(
                     text = "Select an option to continue",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun InlineWhyCallout(
+    whyText: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(colors.primary),
+            )
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "WHY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.primary,
+                )
+                RichText(
+                    text = whyText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuestionChoicesColumn(
+    choices: List<String>,
+    selectedAnswer: String,
+    onOptionSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val regularChoices = choices.filter { it != TeacherTools.DONT_KNOW }
+    val hasDontKnow = TeacherTools.DONT_KNOW in choices
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        regularChoices.forEachIndexed { index, option ->
+            val selected = selectedAnswer == option
+            Surface(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOptionSelect(option)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) colors.primary else colors.outlineVariant,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) colors.primary else colors.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = optionLetter(index),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = option,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        if (hasDontKnow) {
+            val selected = selectedAnswer == TeacherTools.DONT_KNOW
+            Surface(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOptionSelect(TeacherTools.DONT_KNOW)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) colors.secondaryContainer else colors.surface,
+                border = if (selected) BorderStroke(1.5.dp, colors.secondary) else null,
+            ) {
+                Text(
+                    text = TeacherTools.DONT_KNOW,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }

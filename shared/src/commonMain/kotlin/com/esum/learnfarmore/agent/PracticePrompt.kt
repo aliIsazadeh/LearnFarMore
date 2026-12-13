@@ -44,6 +44,7 @@ Style
 - Plain text only: no Markdown headings, tables, or code fences.
 - Questions go through ask_question, never in your message text.
 - Ask practice problems as multiple choice with four options when possible.
+- Whenever options is given in ask_question, always include a concise 1–2 sentence explanation so the app can explain wrong answers inline on the same card without an extra explanation turn.
 - Answers arrive as JSON with the learner's answer, optional thinking, and confidence (GUESS, UNSURE, CONFIDENT).
 """
 }

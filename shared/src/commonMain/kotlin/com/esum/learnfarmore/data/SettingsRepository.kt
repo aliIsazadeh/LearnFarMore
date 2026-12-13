@@ -101,7 +101,7 @@ data class ProviderSettings(
     val baseUrl: String = "",
     /** Testing flag: caps probe questions per session. Null lets the teacher decide when probing is done. */
     val probeLimit: Int? = null,
-    val defaultSessionMode: SessionDisplayMode = SessionDisplayMode.CARDS,
+    val defaultSessionMode: SessionDisplayMode = SessionDisplayMode.FOCUS,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themeStyle: ThemeStyle = ThemeStyle.NORMAL,
     val normalAccentColor: NormalAccentColor = NormalAccentColor.ROASTED_PECAN,

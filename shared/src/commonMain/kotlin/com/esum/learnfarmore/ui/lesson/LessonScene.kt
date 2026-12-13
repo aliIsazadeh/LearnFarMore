@@ -17,6 +17,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -56,6 +58,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +68,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +94,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.agent.Question
 import com.esum.learnfarmore.agent.SessionStatus
+import com.esum.learnfarmore.agent.TeacherTools
+import com.esum.learnfarmore.agent.displayOptions
 import com.esum.learnfarmore.agent.status
 import com.esum.learnfarmore.data.SessionDisplayMode
 import com.esum.learnfarmore.domain.Confidence
@@ -106,10 +115,13 @@ import com.esum.learnfarmore.ui.session.components.AnsweredQuestionCard
 import com.esum.learnfarmore.ui.session.components.ErrorPanel
 import com.esum.learnfarmore.ui.session.components.GraphAddedBanner
 import com.esum.learnfarmore.ui.session.components.LearnerMessageCard
+import com.esum.learnfarmore.ui.session.components.QuestionChoicesColumn
 import com.esum.learnfarmore.ui.session.components.SessionCardList
-import com.esum.learnfarmore.ui.session.components.SessionModeSwitch
+import com.esum.learnfarmore.ui.session.components.SessionModeDropdown
 import com.esum.learnfarmore.ui.session.components.StreamingTeacherBlock
 import com.esum.learnfarmore.ui.session.components.ThinkingCard
+import com.esum.learnfarmore.ui.session.confidenceLabel
+import com.esum.learnfarmore.ui.session.optionsWithDontKnow
 import com.esum.learnfarmore.ui.session.purposeLabel
 import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.serialization.json.Json
@@ -154,6 +166,22 @@ fun LessonScene(
             totalChecks = askedItems.size,
         )
     }
+    val haptics = LocalHapticFeedback.current
+    var savedFocusIndex by rememberSaveable(run.runKey) { mutableStateOf(-1) }
+    var focusDeck by remember(run.runKey) {
+        val synced = FocusDeckState().syncWith(items)
+        val restored = if (savedFocusIndex in 0 until synced.totalCards) synced.jumpTo(savedFocusIndex) else synced
+        mutableStateOf(restored)
+    }
+    LaunchedEffect(items) {
+        focusDeck = focusDeck.syncWith(items)
+    }
+    LaunchedEffect(focusDeck.currentIndex, focusDeck.totalCards) {
+        if (focusDeck.totalCards > 0) {
+            savedFocusIndex = focusDeck.currentIndex
+        }
+    }
+
     var headerCollapsed by remember(run.runKey) { mutableStateOf(false) }
     val headerScrollConnection = remember {
         object : NestedScrollConnection {
@@ -187,28 +215,34 @@ fun LessonScene(
                         enter = expandVertically(tween(180)) + fadeIn(tween(150)),
                         exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onBackToRoadmap) {
+                                Icon(Icons.Default.Close, contentDescription = "Back to roadmap")
+                            }
+                            Text(
+                                text = stepTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    .weight(1f)
+                                    .padding(horizontal = 4.dp)
+                                    .semantics { heading() },
+                            )
+                            Row(
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                IconButton(onClick = onBackToRoadmap) {
-                                    Icon(Icons.Default.Close, contentDescription = "Back to roadmap")
-                                }
-                                Text(
-                                    text = stepTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 8.dp)
-                                        .semantics { heading() },
+                                SessionModeDropdown(
+                                    currentMode = state.displayMode,
+                                    onModeSelected = onModeSelected,
                                 )
                                 IconButton(
                                     onClick = onOpenTangent,
@@ -230,17 +264,6 @@ fun LessonScene(
                                     }
                                 }
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                SessionModeSwitch(
-                                    currentMode = state.displayMode,
-                                    onModeSelected = onModeSelected,
-                                )
-                            }
                         }
                     }
                     Row(
@@ -253,56 +276,75 @@ fun LessonScene(
                                     base
                                 }
                             }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = "$answeredCount answered",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                        )
                         Row(
-                            modifier = if (askedItems.isNotEmpty()) {
-                                Modifier.semantics(mergeDescendants = true) {
-                                    contentDescription = streakDescription
-                                }
-                            } else {
-                                Modifier
-                            },
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            askedItems.forEach { asked ->
-                                val ans = asked.answer
-                                when {
-                                    ans == null -> Surface(
-                                        modifier = Modifier.size(9.dp),
-                                        shape = CircleShape,
-                                        color = colors.surface,
-                                        border = BorderStroke(1.5.dp, colors.primary),
-                                        content = {},
-                                    )
-                                    ans.correct == true -> Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.tertiary),
-                                    )
-                                    ans.correct == false -> Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.error),
-                                    )
-                                    else -> Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.primary),
-                                    )
+                            if (askedItems.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.semantics(mergeDescendants = true) {
+                                        contentDescription = streakDescription
+                                    },
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    askedItems.forEach { asked ->
+                                        val ans = asked.answer
+                                        when {
+                                            ans == null -> Surface(
+                                                modifier = Modifier.size(8.dp),
+                                                shape = CircleShape,
+                                                color = colors.surface,
+                                                border = BorderStroke(1.5.dp, colors.primary),
+                                                content = {},
+                                            )
+                                            ans.correct == true -> Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.tertiary),
+                                            )
+                                            ans.correct == false -> Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.error),
+                                            )
+                                            else -> Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.primary),
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                            Text(
+                                text = "$answeredCount answered",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        if (state.displayMode == SessionDisplayMode.FOCUS && focusDeck.totalCards > 0) {
+                            CompactDeckPager(
+                                counterLabel = focusDeck.counterLabel,
+                                counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                                canGoPrevious = focusDeck.canGoPrevious,
+                                canGoNext = focusDeck.canGoNext,
+                                onPrevious = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    focusDeck = focusDeck.goPrevious()
+                                },
+                                onNext = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    focusDeck = focusDeck.goNext()
+                                },
+                            )
                         }
                     }
                     HorizontalDivider(color = colors.outlineVariant)
@@ -325,8 +367,7 @@ fun LessonScene(
             ) { mode ->
                 when (mode) {
                     SessionDisplayMode.FOCUS -> FocusLessonView(
-                        deckKey = run.runKey,
-                        items = items,
+                        deck = focusDeck,
                         status = status,
                         running = state.running,
                         streamingText = state.streamingText,
@@ -339,6 +380,14 @@ fun LessonScene(
                         expandedAnsweredIds = state.expandedAnsweredIds,
                         composerText = state.composerText,
                         continueLabel = "Continue",
+                        onPreviousCard = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            focusDeck = focusDeck.goPrevious()
+                        },
+                        onNextCard = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            focusDeck = focusDeck.goNext()
+                        },
                         onAnswerChange = onAnswerChange,
                         onThinkingChange = onThinkingChange,
                         onConfidenceSelect = onConfidenceSelect,
@@ -619,8 +668,7 @@ private fun TangentBottomSheet(
 
 @Composable
 internal fun FocusLessonView(
-    deckKey: String,
-    items: List<TranscriptItem>,
+    deck: FocusDeckState,
     status: SessionStatus,
     running: Boolean,
     streamingText: String = "",
@@ -633,6 +681,8 @@ internal fun FocusLessonView(
     expandedAnsweredIds: Set<String>,
     composerText: String,
     continueLabel: String,
+    onPreviousCard: () -> Unit,
+    onNextCard: () -> Unit,
     onAnswerChange: (String, String) -> Unit,
     onThinkingChange: (String, String) -> Unit,
     onConfidenceSelect: (String, Confidence) -> Unit,
@@ -646,25 +696,7 @@ internal fun FocusLessonView(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    var savedIndex by rememberSaveable(deckKey) { mutableStateOf(-1) }
-    var deck by remember(deckKey) {
-        val synced = FocusDeckState().syncWith(items)
-        val restored = if (savedIndex in 0 until synced.totalCards) synced.jumpTo(savedIndex) else synced
-        mutableStateOf(restored)
-    }
-
-    LaunchedEffect(items) {
-        deck = deck.syncWith(items)
-    }
-
-    LaunchedEffect(deck.currentIndex, deck.totalCards) {
-        if (deck.totalCards > 0) {
-            savedIndex = deck.currentIndex
-        }
-    }
-
-    val isStreamingCardVisible = running && streamingText.isNotBlank() && deck.isOnLatest
+    val isStreamingCardVisible = running && streamingText.isNotBlank() && deck.isOnLatest && deck.pendingReviewCardKey == null
     val bottomMode = resolveFocusBottomBar(
         deck = deck,
         status = status,
@@ -672,29 +704,30 @@ internal fun FocusLessonView(
         error = error,
         missingKey = missingKey,
     )
+    var dragTotal by remember { mutableFloatStateOf(0f) }
 
     Column(modifier = modifier) {
-        if (deck.totalCards > 0) {
-            FocusDeckPagerBar(
-                counterLabel = deck.counterLabel,
-                counterDescription = focusCardCounterDescription(deck.currentIndex, deck.totalCards),
-                canGoPrevious = deck.canGoPrevious,
-                canGoNext = deck.canGoNext,
-                onPrevious = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    deck = deck.goPrevious()
-                },
-                onNext = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    deck = deck.goNext()
-                },
-            )
-        }
-
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .pointerInput(deck.currentIndex, deck.totalCards, isStreamingCardVisible) {
+                    if (isStreamingCardVisible || deck.totalCards <= 1) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragTotal = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
+                        onDragEnd = {
+                            val threshold = 48.dp.toPx()
+                            if (dragTotal > threshold && deck.canGoPrevious) {
+                                onPreviousCard()
+                            } else if (dragTotal < -threshold && deck.canGoNext) {
+                                onNextCard()
+                            }
+                            dragTotal = 0f
+                        },
+                        onDragCancel = { dragTotal = 0f },
+                    )
+                },
         ) {
             if (isStreamingCardVisible) {
                 FocusStreamingCard(
@@ -734,7 +767,12 @@ internal fun FocusLessonView(
                     } else {
                         FocusCardBody(
                             card = card,
+                            draftQuestionId = draftQuestionId,
+                            draftAnswer = draftAnswer,
+                            draftThinking = draftThinking,
                             expandedAnsweredIds = expandedAnsweredIds,
+                            onAnswerChange = onAnswerChange,
+                            onThinkingChange = onThinkingChange,
                             onToggleAnsweredExpanded = onToggleAnsweredExpanded,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -750,45 +788,35 @@ internal fun FocusLessonView(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     when (bottomMode) {
                         FocusBottomBarMode.NextCard -> Button(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                deck = deck.goNext()
-                            },
+                            onClick = onNextCard,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                         ) {
-                            Text("Next")
+                            Text("Continue")
                         }
 
-                        is FocusBottomBarMode.AnswerQuestion -> Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 340.dp)
-                                .verticalScroll(rememberScrollState()),
-                        ) {
-                            AnswerDock(
-                                question = bottomMode.question,
-                                draftQuestionId = draftQuestionId,
-                                draftAnswer = draftAnswer,
-                                draftThinking = draftThinking,
-                                draftConfidence = draftConfidence,
-                                onAnswerChange = { value -> onAnswerChange(bottomMode.question.callId, value) },
-                                onThinkingChange = { value -> onThinkingChange(bottomMode.question.callId, value) },
-                                onConfidenceSelect = { value -> onConfidenceSelect(bottomMode.question.callId, value) },
-                                onSubmit = { onSubmitAnswer(bottomMode.question) },
-                            )
-                        }
+                        is FocusBottomBarMode.AnswerQuestion -> FocusConfidenceSubmitBar(
+                            question = bottomMode.question,
+                            draftQuestionId = draftQuestionId,
+                            draftAnswer = draftAnswer,
+                            draftConfidence = draftConfidence,
+                            onConfidenceSelect = { value -> onConfidenceSelect(bottomMode.question.callId, value) },
+                            onSubmit = { onSubmitAnswer(bottomMode.question) },
+                        )
 
                         is FocusBottomBarMode.AnsweredFeedback -> Column(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            bottomMode.feedback?.let { AnswerFeedbackBanner(it) }
+                            val fb = bottomMode.feedback
+                            if (fb != null && fb.correct) {
+                                AnswerFeedbackBanner(fb)
+                            }
                             if (bottomMode.waitingForTeacher && !isStreamingCardVisible) {
                                 ThinkingCard()
                             }
@@ -866,96 +894,141 @@ private fun FocusStreamingCard(
 }
 
 @Composable
-private fun FocusDeckPagerBar(
+internal fun CompactDeckPager(
     counterLabel: String,
     counterDescription: String,
     canGoPrevious: Boolean,
     canGoNext: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        FocusPagerPill(
-            label = "Previous",
-            enabled = canGoPrevious,
-            leadingIcon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-            trailingIcon = null,
-            onClick = onPrevious,
-        )
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = colors.surfaceContainerHigh,
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = canGoPrevious, onClickLabel = "Previous card", onClick = onPrevious)
+                .alpha(if (canGoPrevious) 1f else 0.3f),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = counterLabel,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-                modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
-                    .clearAndSetSemantics { contentDescription = counterDescription },
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = null,
+                tint = colors.onSurface,
+                modifier = Modifier.size(18.dp),
             )
         }
-        FocusPagerPill(
-            label = "Next",
-            enabled = canGoNext,
-            leadingIcon = null,
-            trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            onClick = onNext,
+        Text(
+            text = counterLabel,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .clearAndSetSemantics { contentDescription = counterDescription },
         )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = canGoNext, onClickLabel = "Next card", onClick = onNext)
+                .alpha(if (canGoNext) 1f else 0.3f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun FocusPagerPill(
-    label: String,
-    enabled: Boolean,
-    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?,
-    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector?,
-    onClick: () -> Unit,
+private fun FocusConfidenceSubmitBar(
+    question: Question,
+    draftQuestionId: String?,
+    draftAnswer: String,
+    draftConfidence: Confidence?,
+    onConfidenceSelect: (Confidence) -> Unit,
+    onSubmit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(50),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = Modifier.alpha(if (enabled) 1f else 0.4f),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+    val haptics = LocalHapticFeedback.current
+    val isCurrent = draftQuestionId == question.callId
+    val answer = if (isCurrent) draftAnswer else ""
+    val confidence = if (isCurrent) draftConfidence else null
+    val hasAnswer = answer.isNotBlank()
+    val isDontKnow = answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = label,
+                text = "How sure are you?",
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurface,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (isDontKnow) 0.4f else 1f),
             )
-            if (trailingIcon != null) {
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = null,
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(16.dp),
-                )
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (isDontKnow) 0.4f else 1f),
+            ) {
+                Confidence.entries.forEachIndexed { index, value ->
+                    val selected = !isDontKnow && confidence == value
+                    SegmentedButton(
+                        selected = selected,
+                        enabled = !isDontKnow,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onConfidenceSelect(value)
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = Confidence.entries.size,
+                        ),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = colors.primaryContainer,
+                            activeContentColor = colors.onPrimaryContainer,
+                            inactiveContainerColor = colors.surfaceContainerLow,
+                            inactiveContentColor = colors.onSurfaceVariant,
+                            activeBorderColor = colors.primary,
+                            inactiveBorderColor = colors.outlineVariant,
+                        ),
+                        icon = {},
+                    ) {
+                        Text(
+                            text = confidenceLabel(value),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
+        }
+        Button(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSubmit()
+            },
+            enabled = hasAnswer && (isDontKnow || confidence != null),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Text("Submit Answer")
         }
     }
 }
@@ -963,7 +1036,12 @@ private fun FocusPagerPill(
 @Composable
 private fun FocusCardBody(
     card: FocusCard,
+    draftQuestionId: String?,
+    draftAnswer: String,
+    draftThinking: String,
     expandedAnsweredIds: Set<String>,
+    onAnswerChange: (String, String) -> Unit,
+    onThinkingChange: (String, String) -> Unit,
     onToggleAnsweredExpanded: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -973,7 +1051,7 @@ private fun FocusCardBody(
     Column(
         modifier = modifier
             .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when (val item = card.item) {
@@ -1009,27 +1087,38 @@ private fun FocusCardBody(
             is TranscriptItem.Recorded -> GraphAddedBanner(item.statement)
 
             is TranscriptItem.Asked -> {
-                if (!card.precedingExplanation.isNullOrBlank()) {
-                    FocusContextCollapsible(
-                        cardKey = card.key,
-                        explanation = card.precedingExplanation,
-                    )
-                }
                 if (item.answer == null) {
-                    card.previousAnswerFeedback?.let { prevFeedback ->
+                    val prevFeedback = card.previousAnswerFeedback
+                    if (prevFeedback != null && prevFeedback.correct) {
                         AnswerFeedbackBanner(prevFeedback)
                     }
+                    val isCurrent = draftQuestionId == item.question.callId
+                    val currentAnswer = if (isCurrent) draftAnswer else ""
+                    val currentThinking = if (isCurrent) draftThinking else ""
+                    val choices = remember(item.question.callId, item.question.options) {
+                        optionsWithDontKnow(item.question.displayOptions())
+                    }
+                    var showNoteField by remember(item.question.callId) {
+                        mutableStateOf(currentThinking.isNotBlank())
+                    }
+
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
                         color = colors.surfaceContainerLowest,
-                        border = BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                         shadowElevation = 2.dp,
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            if (!card.precedingExplanation.isNullOrBlank()) {
+                                FocusContextCollapsible(
+                                    cardKey = card.key,
+                                    explanation = card.precedingExplanation,
+                                )
+                            }
                             Text(
                                 text = purposeLabel(item.question.purpose).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
@@ -1041,9 +1130,69 @@ private fun FocusCardBody(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.onSurface,
                             )
+                            if (choices.isNotEmpty()) {
+                                QuestionChoicesColumn(
+                                    choices = choices,
+                                    selectedAnswer = currentAnswer,
+                                    onOptionSelect = { option ->
+                                        onAnswerChange(item.question.callId, option)
+                                    },
+                                )
+                            } else {
+                                OutlinedTextField(
+                                    value = currentAnswer,
+                                    onValueChange = { value ->
+                                        onAnswerChange(item.question.callId, value)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Your answer") },
+                                    minLines = 2,
+                                    maxLines = 5,
+                                    shape = MaterialTheme.shapes.medium,
+                                )
+                            }
+                            if (!showNoteField) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { showNoteField = true }
+                                        .padding(vertical = 2.dp, horizontal = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Add a note (optional)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = currentThinking,
+                                    onValueChange = { value ->
+                                        onThinkingChange(item.question.callId, value)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Think out loud (optional)") },
+                                    maxLines = 4,
+                                    shape = MaterialTheme.shapes.medium,
+                                )
+                            }
                         }
                     }
                 } else {
+                    if (!card.precedingExplanation.isNullOrBlank()) {
+                        FocusContextCollapsible(
+                            cardKey = card.key,
+                            explanation = card.precedingExplanation,
+                        )
+                    }
                     AnsweredQuestionCard(
                         question = item.question,
                         answer = item.answer,

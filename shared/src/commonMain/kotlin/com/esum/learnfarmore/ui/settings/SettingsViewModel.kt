@@ -43,7 +43,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val savedCount: Int = 0,
         val statusMessage: String = "",
         val probeLimit: String = "",
-        val defaultSessionMode: SessionDisplayMode = SessionDisplayMode.CARDS,
+        val defaultSessionMode: SessionDisplayMode = SessionDisplayMode.FOCUS,
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
         val themeStyle: ThemeStyle = ThemeStyle.NORMAL,
         val normalAccentColor: NormalAccentColor = NormalAccentColor.ROASTED_PECAN,

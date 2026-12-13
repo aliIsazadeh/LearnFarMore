@@ -97,6 +97,7 @@ data class FocusDeckState(
     val currentIndex: Int = 0,
     val lastSeenCount: Int = 0,
     val navigationDirection: Int = 1,
+    val pendingReviewCardKey: String? = null,
 ) {
     val totalCards: Int get() = cards.size
     val currentCard: FocusCard? get() = cards.getOrNull(currentIndex)
@@ -115,15 +116,23 @@ fun FocusDeckState.syncWith(items: List<TranscriptItem>): FocusDeckState {
     val updatedCurrent = newCards.getOrNull(currentIndex)
     val previousItem = previousCurrent?.item
     val updatedItem = updatedCurrent?.item
-    val currentJustAnsweredWithNextPending = previousCurrent != null &&
+    val currentJustAnswered = previousCurrent != null &&
         updatedCurrent != null &&
         previousCurrent.key == updatedCurrent.key &&
         previousItem is TranscriptItem.Asked && previousItem.answer == null &&
-        updatedItem is TranscriptItem.Asked && updatedItem.answer != null &&
-        firstUnanswered > currentIndex
+        updatedItem is TranscriptItem.Asked && updatedItem.answer != null
+    val currentJustAnsweredWrong = currentJustAnswered &&
+        (updatedItem.answer.correct == false ||
+            answerFeedback(updatedItem.question, updatedItem.answer)?.correct == false)
+    val nextPendingReviewKey = when {
+        currentJustAnsweredWrong -> updatedCurrent.key
+        pendingReviewCardKey != null && newCards.getOrNull(currentIndex)?.key == pendingReviewCardKey -> pendingReviewCardKey
+        else -> null
+    }
     val nextIndex = when {
+        nextPendingReviewKey != null -> currentIndex.coerceIn(0, newCards.lastIndex)
         shouldAdvanceToLatest -> if (firstUnanswered >= 0) firstUnanswered else newCards.lastIndex
-        currentJustAnsweredWithNextPending -> firstUnanswered
+        currentJustAnswered && firstUnanswered > currentIndex -> firstUnanswered
         else -> currentIndex.coerceIn(0, newCards.lastIndex)
     }
     val direction = when {
@@ -137,22 +146,23 @@ fun FocusDeckState.syncWith(items: List<TranscriptItem>): FocusDeckState {
         currentIndex = nextIndex,
         lastSeenCount = newCards.size,
         navigationDirection = direction,
+        pendingReviewCardKey = nextPendingReviewKey,
     )
 }
 
 fun FocusDeckState.goPrevious(): FocusDeckState {
     if (!canGoPrevious) return this
-    return copy(currentIndex = currentIndex - 1, navigationDirection = -1)
+    return copy(currentIndex = currentIndex - 1, navigationDirection = -1, pendingReviewCardKey = null)
 }
 
 fun FocusDeckState.goNext(): FocusDeckState {
     if (!canGoNext) return this
-    return copy(currentIndex = currentIndex + 1, navigationDirection = 1)
+    return copy(currentIndex = currentIndex + 1, navigationDirection = 1, pendingReviewCardKey = null)
 }
 
 fun FocusDeckState.jumpToLatest(): FocusDeckState {
     if (cards.isEmpty() || isOnLatest) return this
-    return copy(currentIndex = cards.lastIndex, navigationDirection = 1)
+    return copy(currentIndex = cards.lastIndex, navigationDirection = 1, pendingReviewCardKey = null)
 }
 
 fun FocusDeckState.jumpTo(index: Int): FocusDeckState {
@@ -162,6 +172,7 @@ fun FocusDeckState.jumpTo(index: Int): FocusDeckState {
     return copy(
         currentIndex = target,
         navigationDirection = if (target > currentIndex) 1 else -1,
+        pendingReviewCardKey = null,
     )
 }
 

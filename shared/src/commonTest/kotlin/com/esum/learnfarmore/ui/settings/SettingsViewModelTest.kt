@@ -61,7 +61,7 @@ class SettingsViewModelTest {
         assertEquals(ProviderKind.ANTHROPIC.defaultModel, state.model)
         assertEquals("", state.baseUrl)
         assertEquals("", state.probeLimit)
-        assertEquals(SessionDisplayMode.CARDS, state.defaultSessionMode)
+        assertEquals(SessionDisplayMode.FOCUS, state.defaultSessionMode)
         assertEquals(ThemeStyle.NORMAL, state.themeStyle)
         assertEquals(NormalAccentColor.ROASTED_PECAN, state.normalAccentColor)
     }
@@ -90,7 +90,7 @@ class SettingsViewModelTest {
     @Test
     fun setDefaultSessionModeAndSavePersistsChanges() = runTest {
         val vm = SettingsViewModel(container)
-        vm.setDefaultSessionMode(SessionDisplayMode.FOCUS)
+        vm.setDefaultSessionMode(SessionDisplayMode.CARDS)
         vm.setThemeMode(ThemeMode.DARK)
         vm.setFontSize(FontSizePreset.SMALL)
         vm.setLanguage(AppLanguage.PERSIAN)
@@ -98,7 +98,7 @@ class SettingsViewModelTest {
         vm.save()
 
         val savedState = vm.state.first { it.savedCount == 1 && it.hasStoredKey }
-        assertEquals(SessionDisplayMode.FOCUS, container.settings.settings.value.defaultSessionMode)
+        assertEquals(SessionDisplayMode.CARDS, container.settings.settings.value.defaultSessionMode)
         assertEquals(ThemeMode.DARK, container.settings.settings.value.themeMode)
         assertEquals(FontSizePreset.SMALL, container.settings.settings.value.fontSize)
         assertEquals(AppLanguage.PERSIAN, container.settings.settings.value.language)

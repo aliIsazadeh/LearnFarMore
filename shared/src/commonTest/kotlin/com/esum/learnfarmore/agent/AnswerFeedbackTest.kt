@@ -26,12 +26,18 @@ class AnswerFeedbackTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val options = listOf("Less dense than water", "Heavier than water", "Magnetic", "Hollow")
 
-    private fun askCall(id: String = "q1", correct: String? = "Less dense than water", withOptions: Boolean = true) =
+    private fun askCall(
+        id: String = "q1",
+        correct: String? = "Less dense than water",
+        withOptions: Boolean = true,
+        explanation: String? = null,
+    ) =
         ToolCall(id, TeacherTools.ASK_QUESTION, buildJsonObject {
             put("prompt", "Why does ice float?")
             put("purpose", "check")
             if (withOptions) putJsonArray("options") { options.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
             if (correct != null) put("correct_option", correct)
+            if (explanation != null) put("explanation", explanation)
         })
 
     private class ScriptedClient(vararg replies: ModelReply) : ModelClient {
@@ -119,5 +125,21 @@ class AnswerFeedbackTest {
     fun freeTextQuestionsGetNoVerdict() {
         val question = askCall(withOptions = false, correct = null).toQuestion()!!
         assertNull(answerFeedback(question, LearnerAnswer("Because density", "", Confidence.CONFIDENT)))
+    }
+
+    @Test
+    fun explanationIsParsedAndPropagatedToAnswerFeedback() {
+        val why = "Ice forms a crystalline lattice with more open space, making it less dense than liquid water."
+        val parsed = askCall(explanation = "  $why  ").toQuestion()!!
+        assertEquals(why, parsed.explanation)
+
+        val feedback = assertNotNull(answerFeedback(parsed, LearnerAnswer("Heavier than water", "", Confidence.UNSURE)))
+        assertFalse(feedback.correct)
+        assertEquals(why, feedback.explanation)
+
+        val blankExplanation = askCall(explanation = "   ").toQuestion()!!
+        assertNull(blankExplanation.explanation)
+        val legacyQuestion = askCall(explanation = null).toQuestion()!!
+        assertNull(legacyQuestion.explanation)
     }
 }
