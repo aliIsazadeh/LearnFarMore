@@ -25,6 +25,27 @@ Optional GitHub sync is off by default. When you turn it on in **Settings**, you
 
 Install the APK under `androidApp/build/outputs/apk/debug/`. Open **Settings**, choose Anthropic or an OpenAI-compatible endpoint, paste your API key, and start a session.
 
+#### Release build & signing
+
+```bash
+./gradlew :androidApp:assembleRelease
+```
+
+Release builds enable R8 minification and resource shrinking (`androidApp/proguard-rules.pro`). To sign the release APK, provide the following values via environment variables or `local.properties` (never commit keystores or secrets):
+
+- `KEYSTORE_PATH` — path to the `.jks`/`.keystore` file (absolute or relative to the repo root)
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+When any of these are absent, `:androidApp:assembleRelease` falls back to producing an unsigned release APK.
+
+#### Pre-release checklist
+
+- **GitHub Sync OAuth**: if shipping GitHub sync, set a real GitHub OAuth App (Device Flow enabled) client ID in `shared/src/commonMain/kotlin/com/esum/learnfarmore/sync/GitHubSync.kt` (`CLIENT_ID`, currently blank).
+- **Versioning**: bump `versionCode` and `versionName` in `androidApp/build.gradle.kts` before distribution.
+- **Live-provider QA**: verify a full session (Probe -> Roadmap -> Lesson -> Debrief -> Daily Review -> Tangent) against live Anthropic, OpenAI-compatible, and Grok endpoints on a release build.
+
 ### iOS
 
 Open `iosApp/iosApp.xcodeproj` in Xcode on a Mac, set your Team ID in `iosApp/Configuration/Config.xcconfig`, then run the `iosApp` scheme. The shared framework is built by the Xcode Gradle phase.
