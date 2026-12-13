@@ -30,20 +30,25 @@ class ContextCompactor(
         if (!force && estimate < threshold) return session
 
         val from = session.modelTranscriptFrom()
-        val slice = session.messages.drop(from)
+        val entries = session.projectedTranscriptEntries()
+        if (entries.isEmpty()) return session
+        val projectedMessages = entries.map { it.message }
         val retain = retainBudget(window)
-        var relativeCut = selectCutoff(slice, retain)
+        var relativeCut = selectCutoff(projectedMessages, retain)
         // Provider usage can exceed the char heuristic while the whole slice still "fits" retain.
         // Only then (or on overflow force) drop older half — and only when there is enough history.
-        if (relativeCut <= 0 && slice.size >= MIN_MESSAGES_FOR_HALF_CUT) {
-            relativeCut = snapToSafeBoundary(slice, slice.size / 2).coerceIn(1, slice.size - 1)
+        if (relativeCut <= 0 &&
+            (projectedMessages.size >= MIN_MESSAGES_FOR_HALF_CUT || (force && projectedMessages.size >= 2))
+        ) {
+            relativeCut = safeHalfCut(projectedMessages)
         }
-        if (relativeCut <= 0) return session
+        if (relativeCut <= 0 || relativeCut >= entries.size) return session
+        if (!isSafeCutStart(projectedMessages, relativeCut)) return session
 
-        val absoluteCut = from + relativeCut
+        val absoluteCut = entries[relativeCut].fromIndex
         if (absoluteCut <= from || absoluteCut > session.messages.size) return session
 
-        val superseded = slice.take(relativeCut)
+        val superseded = projectedMessages.take(relativeCut)
         val priorSummary = when {
             session.contextSummary.isNotBlank() -> session.contextSummary
             session.probeSummary.isNotBlank() ->
@@ -240,6 +245,35 @@ Fold any prior checkpoint into this one. Do not invent facts. Do not ask questio
             }
             if (i > 0 && messages[i] is LhMessage.User) return i
             return i
+        }
+
+        private fun safeHalfCut(messages: List<LhMessage>): Int {
+            if (messages.size < 2) return 0
+            val target = messages.size / 2
+            val backward = snapToSafeBoundary(messages, target)
+            if (backward in 1 until messages.size && isSafeCutStart(messages, backward)) return backward
+            for (i in (target + 1) until messages.size) {
+                if (isSafeCutStart(messages, i)) return i
+            }
+            return 0
+        }
+
+        private fun isSafeCutStart(messages: List<LhMessage>, cut: Int): Boolean {
+            if (cut <= 0 || cut >= messages.size) return false
+            if (messages[cut] is LhMessage.ToolResult) return false
+            val callIdsBefore = HashSet<String>()
+            for (i in 0 until cut) {
+                val msg = messages[i]
+                if (msg is LhMessage.Assistant) {
+                    msg.toolCalls.forEach { callIdsBefore += it.id }
+                }
+            }
+            if (callIdsBefore.isEmpty()) return true
+            for (i in cut until messages.size) {
+                val msg = messages[i]
+                if (msg is LhMessage.ToolResult && msg.callId in callIdsBefore) return false
+            }
+            return true
         }
 
         fun formatSlice(messages: List<LhMessage>): String = buildString {

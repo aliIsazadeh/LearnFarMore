@@ -7,6 +7,7 @@ import com.esum.learnfarmore.domain.PracticeOutcome
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.SessionKind
 import com.esum.learnfarmore.domain.SessionPhase
+import com.esum.learnfarmore.domain.StepRun
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
 
@@ -39,19 +40,30 @@ fun Session.isPractice(): Boolean = kind == SessionKind.PRACTICE
 /** Fixed marker so a compaction checkpoint is never mistaken for learner speech. */
 internal const val CONTEXT_CHECKPOINT_PREFIX = "Session checkpoint (not the learner):\n"
 
+/** Fixed marker so a collapsed step recap is never mistaken for learner speech. */
+internal const val STEP_RECAP_PREFIX = "Completed step recap (not the learner):\n"
+
+/**
+ * One element of the model-facing transcript starting at [Session.modelTranscriptFrom]:
+ * either a single raw message at [fromIndex], or a collapsed completed [StepRun]
+ * starting at [fromIndex] in [Session.messages].
+ */
+internal data class ProjectedEntry(
+    val message: LhMessage,
+    val fromIndex: Int,
+)
+
 /**
  * What the model sees for the next complete() call.
  * Prefers the latest compaction checkpoint; otherwise the probe→teach cut; otherwise the full transcript.
- * Only one summary is ever prepended (never stacked).
+ * Completed, acknowledged, debriefed [StepRun]s preceding the active run are collapsed into concise
+ * recap messages while leaving [Session.messages] intact on disk.
+ * Only one summary checkpoint is ever prepended (never stacked).
  */
-fun Session.modelMessages(): List<LhMessage> = when {
-    contextSummary.isNotBlank() ->
-        listOf(LhMessage.User(CONTEXT_CHECKPOINT_PREFIX + contextSummary.trim())) +
-            messages.drop(contextFrom.coerceIn(0, messages.size))
-    kind == SessionKind.TEACH && phase == SessionPhase.TEACHING && probeSummary.isNotBlank() ->
-        listOf(LhMessage.User("What the learner holds and wants, from probing:\n$probeSummary")) +
-            messages.drop(teachingFrom.coerceIn(0, messages.size))
-    else -> messages
+fun Session.modelMessages(): List<LhMessage> {
+    val prefix = modelPrefixMessage()
+    val body = projectedTranscriptEntries().map { it.message }
+    return if (prefix != null) listOf(prefix) + body else body
 }
 
 /** Absolute index into [Session.messages] where the current model projection's transcript starts. */
@@ -60,6 +72,131 @@ fun Session.modelTranscriptFrom(): Int = when {
     kind == SessionKind.TEACH && phase == SessionPhase.TEACHING && probeSummary.isNotBlank() ->
         teachingFrom.coerceIn(0, messages.size)
     else -> 0
+}
+
+private fun Session.modelPrefixMessage(): LhMessage.User? = when {
+    contextSummary.isNotBlank() ->
+        LhMessage.User(CONTEXT_CHECKPOINT_PREFIX + contextSummary.trim())
+    kind == SessionKind.TEACH && phase == SessionPhase.TEACHING && probeSummary.isNotBlank() ->
+        LhMessage.User("What the learner holds and wants, from probing:\n$probeSummary")
+    else -> null
+}
+
+internal fun Session.projectedTranscriptEntries(): List<ProjectedEntry> {
+    val from = modelTranscriptFrom()
+    if (from >= messages.size) return emptyList()
+    val collapsible = collapsibleStepRuns(from)
+    if (collapsible.isEmpty()) {
+        return (from..messages.lastIndex).map { index ->
+            ProjectedEntry(messages[index], index)
+        }
+    }
+    val entries = mutableListOf<ProjectedEntry>()
+    var cursor = from
+    for (span in collapsible) {
+        while (cursor < span.start) {
+            entries += ProjectedEntry(messages[cursor], cursor)
+            cursor++
+        }
+        entries += ProjectedEntry(
+            message = LhMessage.User(formatStepRecap(span.run)),
+            fromIndex = span.start,
+        )
+        cursor = span.end + 1
+    }
+    while (cursor < messages.size) {
+        entries += ProjectedEntry(messages[cursor], cursor)
+        cursor++
+    }
+    return entries
+}
+
+private data class CollapsibleSpan(
+    val run: StepRun,
+    val start: Int,
+    val end: Int,
+)
+
+private fun StepRun.isDebriefCollapsible(): Boolean =
+    toMessage != null && acknowledged && debrief != null && debrief.summary.isNotBlank()
+
+private fun Session.collapsibleStepRuns(transcriptFrom: Int): List<CollapsibleSpan> {
+    if (messages.isEmpty() || stepRuns.isEmpty()) return emptyList()
+    val activeRun = openStepRun()
+    val protectedRanges = stepRuns.mapNotNull { run ->
+        if (run.isDebriefCollapsible()) return@mapNotNull null
+        val start = run.fromMessage.coerceAtLeast(0)
+        val end = (run.toMessage ?: messages.lastIndex).coerceAtMost(messages.lastIndex)
+        if (start <= end) start..end else null
+    }
+    val candidates = stepRuns.mapNotNull { run ->
+        if (!run.isDebriefCollapsible()) return@mapNotNull null
+        val rawTo = run.toMessage ?: return@mapNotNull null
+        if (run.fromMessage < 0 || rawTo < run.fromMessage || run.fromMessage > messages.lastIndex) {
+            return@mapNotNull null
+        }
+        val end = rawTo.coerceAtMost(messages.lastIndex)
+        if (end < transcriptFrom) return@mapNotNull null
+        val start = run.fromMessage.coerceAtLeast(transcriptFrom)
+        if (start > end) return@mapNotNull null
+        if (activeRun != null && end >= activeRun.fromMessage) return@mapNotNull null
+        if (protectedRanges.any { start <= it.last && it.first <= end }) return@mapNotNull null
+        if (!preservesToolPairs(transcriptFrom, start, end)) return@mapNotNull null
+        CollapsibleSpan(run = run, start = start, end = end)
+    }.sortedWith(compareBy<CollapsibleSpan> { it.start }.thenByDescending { it.end })
+
+    val accepted = mutableListOf<CollapsibleSpan>()
+    for (candidate in candidates) {
+        val prev = accepted.lastOrNull()
+        if (prev != null && candidate.start <= prev.end) continue
+        accepted += candidate
+    }
+    return accepted
+}
+
+private fun Session.preservesToolPairs(transcriptFrom: Int, start: Int, end: Int): Boolean {
+    if (messages[start] is LhMessage.ToolResult) return false
+    if (end + 1 < messages.size && messages[end + 1] is LhMessage.ToolResult) return false
+
+    val callIdsBefore = HashSet<String>()
+    for (i in transcriptFrom until start) {
+        val message = messages[i]
+        if (message is LhMessage.Assistant) {
+            message.toolCalls.forEach { callIdsBefore += it.id }
+        }
+    }
+    val callIdsInside = HashSet<String>()
+    for (i in start..end) {
+        when (val message = messages[i]) {
+            is LhMessage.Assistant -> message.toolCalls.forEach { callIdsInside += it.id }
+            is LhMessage.ToolResult -> if (message.callId in callIdsBefore) return false
+            is LhMessage.User -> Unit
+        }
+    }
+    if (callIdsInside.isNotEmpty()) {
+        for (i in (end + 1) until messages.size) {
+            val message = messages[i]
+            if (message is LhMessage.ToolResult && message.callId in callIdsInside) return false
+        }
+    }
+    return true
+}
+
+private fun Session.formatStepRecap(run: StepRun): String {
+    val debrief = requireNotNull(run.debrief)
+    val title = plan.firstOrNull { it.id == run.stepId }?.title?.takeIf { it.isNotBlank() }
+        ?: run.stepTitle.ifBlank { run.stepId }
+    val gaps = debrief.gaps.map { it.trim() }.filter { it.isNotEmpty() }
+    return buildString {
+        append(STEP_RECAP_PREFIX)
+        append("Step: ").append(title).append(" (attempt ").append(run.attempt).append(')')
+        append('\n')
+        append("Summary: ").append(debrief.summary.trim())
+        if (gaps.isNotEmpty()) {
+            append('\n')
+            append("Gaps: ").append(gaps.joinToString("; "))
+        }
+    }
 }
 
 /** Oldest held ideas first, capped for a short practice run. */
