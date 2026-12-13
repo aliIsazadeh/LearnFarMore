@@ -1016,6 +1016,9 @@ private fun FocusCardBody(
                     )
                 }
                 if (item.answer == null) {
+                    card.previousAnswerFeedback?.let { prevFeedback ->
+                        AnswerFeedbackBanner(prevFeedback)
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),

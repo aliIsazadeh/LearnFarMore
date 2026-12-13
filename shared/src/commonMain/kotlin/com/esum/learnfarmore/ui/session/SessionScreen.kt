@@ -704,9 +704,19 @@ internal fun TranscriptList(
     nestedScrollConnection: NestedScrollConnection? = null,
     modifier: Modifier = Modifier,
 ) {
+    val visibleItems = remember(items) {
+        var seenPending = false
+        items.filter { item ->
+            if (item is TranscriptItem.Asked && item.answer == null) {
+                if (seenPending) false else true.also { seenPending = true }
+            } else {
+                true
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val hasStreaming = running && streamingText.isNotBlank()
-    val totalCount = items.size + if (hasStreaming) 1 else 0
+    val totalCount = visibleItems.size + if (hasStreaming) 1 else 0
     val isNearBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -714,7 +724,7 @@ internal fun TranscriptList(
             info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 2
         }
     }
-    LaunchedEffect(items.size, hasStreaming) {
+    LaunchedEffect(visibleItems.size, hasStreaming) {
         if (totalCount > 0 && isNearBottom) listState.animateScrollToItem(totalCount - 1)
     }
     LaunchedEffect(streamingText.length) {
@@ -730,7 +740,7 @@ internal fun TranscriptList(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(items, key = { it.key }) { item ->
+        items(visibleItems, key = { it.key }) { item ->
             when (item) {
                 is TranscriptItem.Learner -> LearnerBubble(item.text)
                 is TranscriptItem.Teacher -> RichText(

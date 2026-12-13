@@ -187,4 +187,105 @@ class FocusDeckTest {
             resolveFocusBottomBar(deckAnswered, SessionStatus.NeedsTeacher, false, null, false),
         )
     }
+
+    @Test
+    fun batchedCheckProgressionAdvancesSmoothlyWithoutThinkingFlicker() {
+        val exp = TranscriptItem.Teacher("t1", "Short wavelengths scatter more.")
+        val q1 = mcqQuestion("q1", correct = "B")
+        val q2 = mcqQuestion("q2", correct = "A")
+        val q3 = mcqQuestion("q3", correct = "C")
+        val a1 = LearnerAnswer("B", "", Confidence.CONFIDENT, correct = true)
+        val a2 = LearnerAnswer("B", "", Confidence.UNSURE, correct = false)
+        val a3 = LearnerAnswer("C", "", Confidence.CONFIDENT, correct = true)
+
+        // Initial batch: transcript surfaces Exp + Q1
+        var deck = FocusDeckState().syncWith(listOf(exp, TranscriptItem.Asked("k1", q1, null)))
+        assertEquals(1, deck.currentIndex)
+        assertEquals("k1", deck.currentCard?.key)
+        assertNull(deck.currentCard?.previousAnswerFeedback)
+        assertEquals(
+            FocusBottomBarMode.AnswerQuestion(q1),
+            resolveFocusBottomBar(deck, SessionStatus.AwaitingAnswer(q1), running = false, error = null, missingKey = false),
+        )
+
+        // Answer Q1 locally -> Q2 appears with Q1's instant MCQ feedback and no Thinking state
+        deck = deck.syncWith(
+            listOf(
+                exp,
+                TranscriptItem.Asked("k1", q1, a1),
+                TranscriptItem.Asked("k2", q2, null),
+            ),
+        )
+        assertEquals(2, deck.currentIndex)
+        assertEquals(1, deck.navigationDirection)
+        assertEquals("k2", deck.currentCard?.key)
+        assertEquals(true, deck.currentCard?.previousAnswerFeedback?.correct)
+        assertEquals("Short wavelengths scatter more.", deck.currentCard?.precedingExplanation)
+        assertEquals(
+            FocusBottomBarMode.AnswerQuestion(q2),
+            resolveFocusBottomBar(deck, SessionStatus.AwaitingAnswer(q2), running = false, error = null, missingKey = false),
+        )
+
+        // Answer Q2 locally -> Q3 appears with Q2's instant MCQ feedback and no Thinking state
+        deck = deck.syncWith(
+            listOf(
+                exp,
+                TranscriptItem.Asked("k1", q1, a1),
+                TranscriptItem.Asked("k2", q2, a2),
+                TranscriptItem.Asked("k3", q3, null),
+            ),
+        )
+        assertEquals(3, deck.currentIndex)
+        assertEquals(1, deck.navigationDirection)
+        assertEquals("k3", deck.currentCard?.key)
+        assertEquals(false, deck.currentCard?.previousAnswerFeedback?.correct)
+        assertEquals(
+            FocusBottomBarMode.AnswerQuestion(q3),
+            resolveFocusBottomBar(deck, SessionStatus.AwaitingAnswer(q3), running = false, error = null, missingKey = false),
+        )
+
+        // Answer Q3 -> teacher runs; bottom bar shows Q3's instant feedback + waitingForTeacher
+        deck = deck.syncWith(
+            listOf(
+                exp,
+                TranscriptItem.Asked("k1", q1, a1),
+                TranscriptItem.Asked("k2", q2, a2),
+                TranscriptItem.Asked("k3", q3, a3),
+            ),
+        )
+        assertEquals(3, deck.currentIndex)
+        val feedback = assertIs<FocusBottomBarMode.AnsweredFeedback>(
+            resolveFocusBottomBar(deck, SessionStatus.NeedsTeacher, running = true, error = null, missingKey = false),
+        )
+        assertTrue(feedback.waitingForTeacher)
+        assertEquals(true, feedback.feedback?.correct)
+    }
+
+    @Test
+    fun syncWithLandsOnFirstUnansweredWhenGivenUnfilteredBatch() {
+        val exp = TranscriptItem.Teacher("t1", "Explanation")
+        val q1 = mcqQuestion("q1", correct = "B")
+        val q2 = mcqQuestion("q2", correct = "A")
+        val a1 = LearnerAnswer("B", "", Confidence.CONFIDENT, correct = true)
+
+        var deck = FocusDeckState().syncWith(
+            listOf(
+                exp,
+                TranscriptItem.Asked("k1", q1, null),
+                TranscriptItem.Asked("k2", q2, null),
+            ),
+        )
+        assertEquals(1, deck.currentIndex)
+        assertEquals("k1", deck.currentCard?.key)
+
+        deck = deck.syncWith(
+            listOf(
+                exp,
+                TranscriptItem.Asked("k1", q1, a1),
+                TranscriptItem.Asked("k2", q2, null),
+            ),
+        )
+        assertEquals(2, deck.currentIndex)
+        assertEquals("k2", deck.currentCard?.key)
+    }
 }

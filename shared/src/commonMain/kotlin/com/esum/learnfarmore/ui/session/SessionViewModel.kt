@@ -380,8 +380,19 @@ class SessionViewModel(
         send(text)
     }
 
-    fun answer(question: Question, answer: LearnerAnswer) = teacher.start(sessionId) { session ->
-        session.withAnswer(question, answer, container.json, container.clock())
+    fun answer(question: Question, answer: LearnerAnswer) {
+        val now = container.clock()
+        val current = state.value.session ?: container.sessions.get(sessionId)
+        val preview = current?.withAnswer(question, answer, container.json, now)
+        if (preview != null && !preview.teacherShouldRun()) {
+            teacher.updateSession(sessionId) { session ->
+                session.withAnswer(question, answer, container.json, now)
+            }
+        } else {
+            teacher.start(sessionId) { session ->
+                session.withAnswer(question, answer, container.json, now)
+            }
+        }
     }
 
     fun send(text: String) = teacher.start(sessionId) { session -> session.withLearnerMessage(text, container.clock()) }

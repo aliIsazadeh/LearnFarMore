@@ -68,9 +68,19 @@ fun SessionCardList(
     nestedScrollConnection: NestedScrollConnection? = null,
     modifier: Modifier = Modifier,
 ) {
+    val visibleItems = remember(items) {
+        var seenPending = false
+        items.filter { item ->
+            if (item is TranscriptItem.Asked && item.answer == null) {
+                if (seenPending) false else true.also { seenPending = true }
+            } else {
+                true
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val hasFooter = running || error != null
-    val totalCount = items.size + if (hasFooter) 1 else 0
+    val totalCount = visibleItems.size + if (hasFooter) 1 else 0
     val isNearBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -79,7 +89,7 @@ fun SessionCardList(
         }
     }
 
-    LaunchedEffect(items.size, running, error) {
+    LaunchedEffect(visibleItems.size, running, error) {
         if (totalCount > 0 && isNearBottom) {
             listState.animateScrollToItem(totalCount - 1)
         }
@@ -99,7 +109,7 @@ fun SessionCardList(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items, key = { it.key }) { item ->
+        items(visibleItems, key = { it.key }) { item ->
             when (item) {
                 is TranscriptItem.Learner -> LearnerMessageCard(item.text)
                 is TranscriptItem.Teacher -> TeacherExplanationBlock(item.text)

@@ -34,8 +34,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeFully
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -44,8 +46,10 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemTemporaryDirectory
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -517,5 +521,133 @@ class SessionViewModelAndDualModeTest {
             SessionUsage(inputTokens = 12, outputTokens = 18, cacheReadTokens = 30, requests = 1),
             stored.usage,
         )
+    }
+
+    @Test
+    fun batchedCheckQuestionsProgressLocallyAcrossReopenAndResumeOnlyAfterLastAnswer() = runTest {
+        var teacherRequests = 0
+        val engine = MockEngine { request ->
+            if (request.headers[HttpHeaders.Accept] == "text/event-stream") {
+                teacherRequests++
+                val sse = (
+                    "event: content_block_start\n" +
+                        """data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""" + "\n" +
+                        "event: content_block_delta\n" +
+                        """data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"All checks received."}}""" + "\n" +
+                        "event: message_stop\n" +
+                        """data: {"type":"message_stop"}""" + "\n\n"
+                    )
+                respond(
+                    content = sse,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "text/event-stream"),
+                )
+            } else {
+                respond(
+                    content = """{"content":[{"type":"tool_use","id":"rec1","name":"record_proposition","input":{"statement":"Shorter wavelengths scatter more strongly.","premise_ids":[],"evidence_call_ids":["q1","q3"]}}],"stop_reason":"tool_use"}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
+        }
+        val batchContainer = AppContainer(
+            Path(SystemTemporaryDirectory, "lh-ui-batch-${Uuid.random()}").toString(),
+            MemorySecrets("api_key_anthropic" to "test-key"),
+            HttpClient(engine),
+        )
+        fun mcqCall(id: String, prompt: String, correct: String) = ToolCall(
+            id = id,
+            name = TeacherTools.ASK_QUESTION,
+            arguments = buildJsonObject {
+                put("prompt", prompt)
+                put("purpose", "check")
+                putJsonArray("options") { add("A"); add("B"); add("C"); add("D") }
+                put("correct_option", correct)
+            },
+        )
+        val run = StepRun(
+            stepId = "s1",
+            attempt = 1,
+            fromMessage = 1,
+            toMessage = null,
+            startedAt = 10L,
+            stepTitle = "Wave scattering",
+        )
+        val session = newSession("s-batch", "Why is the sky blue?", 10L).copy(
+            phase = SessionPhase.TEACHING,
+            plan = listOf(PlanStep("s1", "Wave scattering", status = StepStatus.ACTIVE)),
+            stepRuns = listOf(run),
+            messages = listOf(
+                LhMessage.User("Why is the sky blue?"),
+                LhMessage.Assistant(
+                    "Short waves scatter more.",
+                    listOf(
+                        mcqCall("q1", "Check 1?", "A"),
+                        mcqCall("q2", "Check 2?", "B"),
+                        mcqCall("q3", "Check 3?", "C"),
+                    ),
+                ),
+            ),
+        )
+        batchContainer.sessions.save(session)
+
+        // Transcript only exposes Q1 initially (does not dump Q2/Q3 simultaneously)
+        val initialAsked = session.transcript(batchContainer.json, run).filterIsInstance<TranscriptItem.Asked>()
+        assertEquals(listOf("q1"), initialAsked.map { it.question.callId })
+
+        val vm = SessionViewModel("s-batch", batchContainer)
+        var reopenedVm: SessionViewModel? = null
+        try {
+            assertEquals(0, teacherRequests)
+            assertFalse(vm.state.value.running)
+            assertEquals("q1", vm.state.value.session?.pendingQuestion()?.callId)
+
+            // Answer Q1 -> persisted locally, no teacher run, Q2 immediately pending
+            val q1 = vm.state.value.session!!.pendingQuestion()!!
+            vm.setDraftAnswer("q1", "A")
+            vm.setDraftConfidence("q1", Confidence.CONFIDENT)
+            vm.submitDraftAnswer(q1)
+
+            val afterQ1 = vm.state.first { it.session?.pendingQuestion()?.callId == "q2" }
+            assertFalse(afterQ1.running)
+            assertEquals(0, teacherRequests)
+            val transcriptAfterQ1 = afterQ1.session!!.transcript(batchContainer.json, run).filterIsInstance<TranscriptItem.Asked>()
+            assertEquals(listOf("q1", "q2"), transcriptAfterQ1.map { it.question.callId })
+            assertEquals(true, transcriptAfterQ1[0].answer?.correct)
+            assertEquals(null, transcriptAfterQ1[1].answer)
+
+            // Simulate app reopen mid-batch -> resumeIfNeeded must NOT call the model; Q2 stays pending
+            val reopened = SessionViewModel("s-batch", batchContainer).also { reopenedVm = it }
+            assertEquals(0, teacherRequests)
+            assertFalse(reopened.state.value.running)
+            assertEquals("q2", reopened.state.value.session?.pendingQuestion()?.callId)
+
+            // Answer Q2 -> persisted locally, no teacher run, Q3 immediately pending
+            val q2 = reopened.state.value.session!!.pendingQuestion()!!
+            reopened.setDraftAnswer("q2", "A") // wrong
+            reopened.setDraftConfidence("q2", Confidence.UNSURE)
+            reopened.submitDraftAnswer(q2)
+
+            val afterQ2 = reopened.state.first { it.session?.pendingQuestion()?.callId == "q3" }
+            assertFalse(afterQ2.running)
+            assertEquals(0, teacherRequests)
+
+            // Answer Q3 -> teacher resumes with a single model call, then extraction completes cleanly
+            val q3 = afterQ2.session!!.pendingQuestion()!!
+            reopened.setDraftAnswer("q3", "C")
+            reopened.setDraftConfidence("q3", Confidence.CONFIDENT)
+            reopened.submitDraftAnswer(q3)
+
+            val finished = reopened.state.first {
+                !it.running && (it.session?.graphedThrough ?: 0) > 0
+            }
+            assertEquals(1, teacherRequests)
+            assertEquals("All checks received.", finished.session!!.messages.filterIsInstance<LhMessage.Assistant>().last().text)
+            assertEquals(1, batchContainer.graph.graph.value.propositions.size)
+            assertEquals(listOf("q1", "q3"), batchContainer.graph.graph.value.propositions.single().evidence)
+        } finally {
+            vm.viewModelScope.cancel()
+            reopenedVm?.viewModelScope?.cancel()
+        }
     }
 }
