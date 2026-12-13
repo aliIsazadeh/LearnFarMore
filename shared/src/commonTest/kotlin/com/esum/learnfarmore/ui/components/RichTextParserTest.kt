@@ -5,7 +5,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import com.esum.learnfarmore.ui.theme.LearnHarnessLightColors
+import com.esum.learnfarmore.ui.theme.LearnFarMoreLightColors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -144,7 +144,7 @@ class RichTextParserTest {
     fun parsesInlineBoldItalicAndInlineCode() {
         val rendered = parseInlineMarkdown(
             "Use **bold**, *star italic*, _word italic_, (_paren_), and `val x = a_b * 2`.",
-            LearnHarnessLightColors,
+            LearnFarMoreLightColors,
         )
         assertEquals(
             "Use bold, star italic, word italic, (paren), and val x = a_b * 2.",
@@ -155,7 +155,7 @@ class RichTextParserTest {
         assertHasStyle(rendered, "word italic") { it.fontStyle == FontStyle.Italic }
         assertHasStyle(rendered, "paren") { it.fontStyle == FontStyle.Italic }
         assertHasStyle(rendered, "val x = a_b * 2") {
-            it.fontFamily == FontFamily.Monospace && it.background == LearnHarnessLightColors.surfaceVariant
+            it.fontFamily == FontFamily.Monospace && it.background == LearnFarMoreLightColors.surfaceVariant
         }
         // Inline code contents must not be formatted as italic.
         assertTrue(rendered.spanStyles.none { span ->
@@ -167,7 +167,7 @@ class RichTextParserTest {
     @Test
     fun protectsSnakeCaseDunderAndMathExpressions() {
         val text = "Call snake_case_name, foo_bar_baz, __init__, 2 * 3 * 4 = 24, and 2*3*4."
-        val rendered = parseInlineMarkdown(text, LearnHarnessLightColors)
+        val rendered = parseInlineMarkdown(text, LearnFarMoreLightColors)
         assertEquals(text, rendered.text)
         assertTrue(rendered.spanStyles.none { it.item.fontStyle == FontStyle.Italic })
         assertTrue(rendered.spanStyles.none { it.item.fontWeight == FontWeight.Bold })
@@ -177,7 +177,7 @@ class RichTextParserTest {
     fun supportsNestedFormattingAndBoldItalic() {
         val rendered = parseInlineMarkdown(
             "This is **bold with *italic* and `code`** plus ***both***.",
-            LearnHarnessLightColors,
+            LearnFarMoreLightColors,
         )
         assertEquals("This is bold with italic and code plus both.", rendered.text)
         assertHasStyle(rendered, "italic") { it.fontStyle == FontStyle.Italic }
@@ -191,7 +191,7 @@ class RichTextParserTest {
     @Test
     fun leavesUnclosedDelimitersLiteralWithoutThrowing() {
         val text = "Unclosed **bold and *italic and `code and _under"
-        val rendered = parseInlineMarkdown(text, LearnHarnessLightColors)
+        val rendered = parseInlineMarkdown(text, LearnFarMoreLightColors)
         assertEquals(text, rendered.text)
         assertTrue(rendered.spanStyles.isEmpty())
     }

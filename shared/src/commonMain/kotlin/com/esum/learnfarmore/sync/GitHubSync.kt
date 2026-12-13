@@ -91,7 +91,7 @@ class GitHubSync(private val http: HttpClient, private val json: Json) {
         } catch (e: SyncException) {
             if (e.status != HttpStatusCode.NotFound && e.status != HttpStatusCode.Conflict) throw e
             call(token, HttpMethod.Put, "/repos/$repo/contents/$MANIFEST_PATH", buildJsonObject {
-                put("message", "Start LearnHarness sync")
+                put("message", "Start LearnFarMore sync")
                 put("content", Base64.encode(MANIFEST_JSON.encodeToByteArray()))
             })
             ref()
@@ -168,7 +168,7 @@ class GitHubSync(private val http: HttpClient, private val json: Json) {
             this.method = method
             header(HttpHeaders.Authorization, "Bearer $token")
             header(HttpHeaders.Accept, "application/vnd.github+json")
-            header(HttpHeaders.UserAgent, "LearnHarness")
+            header(HttpHeaders.UserAgent, "LearnFarMore")
             if (body != null) {
                 contentType(ContentType.Application.Json)
                 setBody(body.toString())
@@ -187,7 +187,7 @@ class GitHubSync(private val http: HttpClient, private val json: Json) {
         /** Client ID of a GitHub OAuth App with Device Flow enabled. It is public and not a secret. */
         const val CLIENT_ID = ""
         const val MANIFEST_PATH = "manifest.json"
-        const val MANIFEST_JSON = "{\"app\":\"LearnHarness\",\"schema\":1}\n"
+        const val MANIFEST_JSON = "{\"app\":\"LearnFarMore\",\"schema\":1}\n"
 
         private const val API = "https://api.github.com"
         private const val DEVICE_CODE_URL = "https://github.com/login/device/code"

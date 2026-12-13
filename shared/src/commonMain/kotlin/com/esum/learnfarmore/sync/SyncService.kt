@@ -42,7 +42,7 @@ class SyncService(
         val deleted = known.keys.filter { it.startsWith(SESSIONS_DIR) && it !in local && it in remote }
         val newTree = github.createTree(token, repo, baseTree, local, deleted)
         if (newTree == baseTree) return remote
-        val commit = github.createCommit(token, repo, head, newTree, "Sync LearnHarness learning data")
+        val commit = github.createCommit(token, repo, head, newTree, "Sync LearnFarMore learning data")
         github.moveBranch(token, repo, branch, commit)
         return github.listFiles(token, repo, newTree)
     }

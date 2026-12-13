@@ -1,4 +1,4 @@
-rootProject.name = "LearnHarness"
+rootProject.name = "LearnFarMore"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {

@@ -32,7 +32,7 @@ private const val CYCLE_DURATION_MS = 1400
  * Static Guided Knowledge Mark emblem: open-book foundation with rising knowledge-graph nodes.
  */
 @Composable
-fun LearnHarnessLogoMark(
+fun LearnFarMoreLogoMark(
     modifier: Modifier = Modifier,
     size: Dp = 26.dp,
     bookColor: Color = MaterialTheme.colorScheme.primary,
@@ -54,14 +54,14 @@ fun LearnHarnessLogoMark(
  * and sequential node illumination from base to top.
  */
 @Composable
-fun LearnHarnessLoadingIndicator(
+fun LearnFarMoreLoadingIndicator(
     modifier: Modifier = Modifier,
     size: Dp = 26.dp,
     bookColor: Color = MaterialTheme.colorScheme.primary,
     branchColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
     nodeColor: Color = MaterialTheme.colorScheme.tertiary,
 ) {
-    val transition = rememberInfiniteTransition(label = "LearnHarnessLoading")
+    val transition = rememberInfiniteTransition(label = "LearnFarMoreLoading")
     val progress by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,

@@ -118,7 +118,7 @@ class ContextCompactor(
         const val MAX_SUMMARIZER_SLICE_TOKENS = 8_000
 
         private const val SUMMARIZER = """
-You compress a LearnHarness tutoring transcript into one checkpoint the next teacher turn can rely on alone.
+You compress a LearnFarMore tutoring transcript into one checkpoint the next teacher turn can rely on alone.
 
 Write plain text only: short paragraphs, no Markdown headings or lists of message ids.
 Include: what the learner holds and how sure they are, misconceptions, the concrete goal, plan progress, and what was just covered that the next turn must build on.

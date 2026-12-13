@@ -16,45 +16,45 @@ class ThemeTokensTest {
 
     @Test
     fun verifyLightAndDarkColors() {
-        assertNotEquals(LearnHarnessLightColors.background, LearnHarnessLightColors.surface)
-        assertNotEquals(LearnHarnessDarkColors.background, LearnHarnessDarkColors.surface)
+        assertNotEquals(LearnFarMoreLightColors.background, LearnFarMoreLightColors.surface)
+        assertNotEquals(LearnFarMoreDarkColors.background, LearnFarMoreDarkColors.surface)
 
-        assertNotEquals(Color.Transparent, LearnHarnessLightColors.primary)
-        assertNotEquals(Color.Transparent, LearnHarnessLightColors.tertiary)
-        assertNotEquals(Color.Transparent, LearnHarnessLightColors.error)
+        assertNotEquals(Color.Transparent, LearnFarMoreLightColors.primary)
+        assertNotEquals(Color.Transparent, LearnFarMoreLightColors.tertiary)
+        assertNotEquals(Color.Transparent, LearnFarMoreLightColors.error)
 
-        assertNotEquals(Color.Transparent, LearnHarnessDarkColors.primary)
-        assertNotEquals(Color.Transparent, LearnHarnessDarkColors.tertiary)
-        assertNotEquals(Color.Transparent, LearnHarnessDarkColors.error)
+        assertNotEquals(Color.Transparent, LearnFarMoreDarkColors.primary)
+        assertNotEquals(Color.Transparent, LearnFarMoreDarkColors.tertiary)
+        assertNotEquals(Color.Transparent, LearnFarMoreDarkColors.error)
 
-        assertNotEquals(LearnHarnessLightColors.primary, LearnHarnessLightColors.onPrimary)
-        assertNotEquals(LearnHarnessLightColors.surface, LearnHarnessLightColors.onSurface)
+        assertNotEquals(LearnFarMoreLightColors.primary, LearnFarMoreLightColors.onPrimary)
+        assertNotEquals(LearnFarMoreLightColors.surface, LearnFarMoreLightColors.onSurface)
 
-        assertNotEquals(LearnHarnessDarkColors.primary, LearnHarnessDarkColors.onPrimary)
-        assertNotEquals(LearnHarnessDarkColors.surface, LearnHarnessDarkColors.onSurface)
+        assertNotEquals(LearnFarMoreDarkColors.primary, LearnFarMoreDarkColors.onPrimary)
+        assertNotEquals(LearnFarMoreDarkColors.surface, LearnFarMoreDarkColors.onSurface)
     }
 
     @Test
     fun verifyShapes() {
-        assertEquals(RoundedCornerShape(16.dp), LearnHarnessShapes.medium)
+        assertEquals(RoundedCornerShape(16.dp), LearnFarMoreShapes.medium)
     }
 
     @Test
     fun verifyTypography() {
-        assertEquals(15f, LearnHarnessTypography.bodyLarge.fontSize.value)
-        assertEquals(14f, LearnHarnessTypography.bodyMedium.fontSize.value)
-        assertEquals(12f, LearnHarnessTypography.bodySmall.fontSize.value)
-        assertTrue(learnHarnessTypography(1.15f).bodyMedium.fontSize.value > LearnHarnessTypography.bodyMedium.fontSize.value)
-        assertTrue(learnHarnessTypography(0.9f).bodyMedium.fontSize.value < LearnHarnessTypography.bodyMedium.fontSize.value)
-        assertEquals(FontFamily.Monospace, learnHarnessTypography(style = ThemeStyle.SCI_FI).labelLarge.fontFamily)
-        assertEquals(FontWeight.Bold, learnHarnessTypography(style = ThemeStyle.HIGH_CONTRAST).titleSmall.fontWeight)
+        assertEquals(15f, LearnFarMoreTypography.bodyLarge.fontSize.value)
+        assertEquals(14f, LearnFarMoreTypography.bodyMedium.fontSize.value)
+        assertEquals(12f, LearnFarMoreTypography.bodySmall.fontSize.value)
+        assertTrue(learnFarMoreTypography(1.15f).bodyMedium.fontSize.value > LearnFarMoreTypography.bodyMedium.fontSize.value)
+        assertTrue(learnFarMoreTypography(0.9f).bodyMedium.fontSize.value < LearnFarMoreTypography.bodyMedium.fontSize.value)
+        assertEquals(FontFamily.Monospace, learnFarMoreTypography(style = ThemeStyle.SCI_FI).labelLarge.fontFamily)
+        assertEquals(FontWeight.Bold, learnFarMoreTypography(style = ThemeStyle.HIGH_CONTRAST).titleSmall.fontWeight)
     }
 
     @Test
     fun verifyAllThemeStylesHaveValidLightAndDarkSchemes() {
         for (style in ThemeStyle.entries) {
-            val light = learnHarnessColorScheme(style = style, darkTheme = false)
-            val dark = learnHarnessColorScheme(style = style, darkTheme = true)
+            val light = learnFarMoreColorScheme(style = style, darkTheme = false)
+            val dark = learnFarMoreColorScheme(style = style, darkTheme = true)
 
             assertNotEquals(light.primary, light.onPrimary, "Light primary == onPrimary for $style")
             assertNotEquals(light.surface, light.onSurface, "Light surface == onSurface for $style")
@@ -66,8 +66,8 @@ class ThemeTokensTest {
 
     @Test
     fun verifyNormalAccentColorsProduceDistinctSchemes() {
-        assertEquals(LearnHarnessLightColors, normalLightColorScheme(NormalAccentColor.ROASTED_PECAN))
-        assertEquals(LearnHarnessDarkColors, normalDarkColorScheme(NormalAccentColor.ROASTED_PECAN))
+        assertEquals(LearnFarMoreLightColors, normalLightColorScheme(NormalAccentColor.ROASTED_PECAN))
+        assertEquals(LearnFarMoreDarkColors, normalDarkColorScheme(NormalAccentColor.ROASTED_PECAN))
 
         val lightPrimaries = NormalAccentColor.entries.map { normalLightColorScheme(it).primary }.toSet()
         assertEquals(NormalAccentColor.entries.size, lightPrimaries.size)
@@ -75,8 +75,8 @@ class ThemeTokensTest {
 
     @Test
     fun verifyShapesAdaptPerThemeStyle() {
-        assertEquals(RoundedCornerShape(8.dp), learnHarnessShapes(ThemeStyle.SCI_FI).medium)
-        assertEquals(RoundedCornerShape(8.dp), learnHarnessShapes(ThemeStyle.HIGH_CONTRAST).medium)
-        assertEquals(RoundedCornerShape(16.dp), learnHarnessShapes(ThemeStyle.NORMAL).medium)
+        assertEquals(RoundedCornerShape(8.dp), learnFarMoreShapes(ThemeStyle.SCI_FI).medium)
+        assertEquals(RoundedCornerShape(8.dp), learnFarMoreShapes(ThemeStyle.HIGH_CONTRAST).medium)
+        assertEquals(RoundedCornerShape(16.dp), learnFarMoreShapes(ThemeStyle.NORMAL).medium)
     }
 }

@@ -36,7 +36,7 @@ class AppContainer(
     }
     val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 
-    private val store = JsonFileStore(Path(dataDirectory, "learnharness"), json)
+    private val store = JsonFileStore(Path(dataDirectory, "learnfarmore"), json)
     val sessions = SessionRepository(store)
     val graph = GraphRepository(store)
     val settings = SettingsRepository(store, secretStore)
