@@ -14,6 +14,7 @@ import com.esum.learnfarmore.agent.ToolSpec
 import com.esum.learnfarmore.agent.lessonStage
 import com.esum.learnfarmore.agent.newSession
 import com.esum.learnfarmore.agent.pendingQuestion
+import com.esum.learnfarmore.data.ProviderSettings
 import com.esum.learnfarmore.data.SecretStore
 import com.esum.learnfarmore.data.SessionDisplayMode
 import com.esum.learnfarmore.domain.Confidence
@@ -37,8 +38,11 @@ import io.ktor.utils.io.writeFully
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -73,6 +77,25 @@ class SessionViewModelAndDualModeTest {
     private val secrets = MemorySecrets("api_key_anthropic" to "test-key")
     private val container = AppContainer(storePath.toString(), secrets)
     private val json = container.json
+    private val createdViewModels = mutableListOf<SessionViewModel>()
+
+    private fun createViewModel(
+        sessionId: String,
+        targetContainer: AppContainer = container,
+        tangentClientFor: (ProviderSettings, String) -> ModelClient = targetContainer::modelClient,
+    ): SessionViewModel =
+        SessionViewModel(sessionId, targetContainer, tangentClientFor).also { createdViewModels += it }
+
+    private fun runSessionTest(block: suspend TestScope.() -> Unit) = runTest {
+        try {
+            block()
+        } finally {
+            createdViewModels.forEach { vm ->
+                vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+            createdViewModels.clear()
+        }
+    }
 
     @BeforeTest
     fun setUp() {
@@ -81,28 +104,30 @@ class SessionViewModelAndDualModeTest {
 
     @AfterTest
     fun tearDown() {
+        createdViewModels.forEach { it.viewModelScope.cancel() }
+        createdViewModels.clear()
         Dispatchers.resetMain()
     }
 
     @Test
-    fun initialDisplayModeMatchesSettings() = runTest {
+    fun initialDisplayModeMatchesSettings() = runSessionTest {
         val session = newSession("s1", "Goal", 0L)
         container.sessions.save(session)
 
-        val vm = SessionViewModel("s1", container)
+        val vm = createViewModel("s1", container)
         assertEquals(SessionDisplayMode.FOCUS, vm.state.value.displayMode)
 
         container.settings.save(container.settings.settings.value.copy(defaultSessionMode = SessionDisplayMode.CHAT), null)
-        val vmChat = SessionViewModel("s1", container)
+        val vmChat = createViewModel("s1", container)
         assertEquals(SessionDisplayMode.CHAT, vmChat.state.value.displayMode)
 
         container.settings.save(container.settings.settings.value.copy(defaultSessionMode = SessionDisplayMode.CARDS), null)
-        val vmCards = SessionViewModel("s1", container)
+        val vmCards = createViewModel("s1", container)
         assertEquals(SessionDisplayMode.CARDS, vmCards.state.value.displayMode)
     }
 
     @Test
-    fun togglingDisplayModePreservesDraftState() = runTest {
+    fun togglingDisplayModePreservesDraftState() = runSessionTest {
         val session = newSession("s1", "Goal", 0L).copy(
             messages = listOf(
                 LhMessage.User("hi"),
@@ -111,7 +136,7 @@ class SessionViewModelAndDualModeTest {
         )
         container.sessions.save(session)
 
-        val vm = SessionViewModel("s1", container)
+        val vm = createViewModel("s1", container)
         vm.setDraftAnswer("q1", "My Answer")
         vm.setDraftThinking("q1", "My Thinking")
         vm.setDraftConfidence("q1", Confidence.CONFIDENT)
@@ -147,7 +172,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun submitDraftAnswerClearsDraftAndSends() = runTest {
+    fun submitDraftAnswerClearsDraftAndSends() = runSessionTest {
         val session = newSession("s1", "Goal", 0L).copy(
             messages = listOf(
                 LhMessage.User("hi"),
@@ -156,7 +181,7 @@ class SessionViewModelAndDualModeTest {
         )
         container.sessions.save(session)
 
-        val vm = SessionViewModel("s1", container)
+        val vm = createViewModel("s1", container)
         vm.setDraftAnswer("q1", "Answer text")
         vm.setDraftConfidence("q1", Confidence.CONFIDENT)
 
@@ -170,7 +195,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun dontKnowClearsConfidenceAndSubmitsWithoutSelectingConfidence() = runTest {
+    fun dontKnowClearsConfidenceAndSubmitsWithoutSelectingConfidence() = runSessionTest {
         val ask = ToolCall(
             "q1",
             TeacherTools.ASK_QUESTION,
@@ -188,7 +213,7 @@ class SessionViewModelAndDualModeTest {
         )
         container.sessions.save(session)
 
-        val vm = SessionViewModel("s-dk", container)
+        val vm = createViewModel("s-dk", container)
         vm.setDraftAnswer("q1", "B")
         vm.setDraftConfidence("q1", Confidence.CONFIDENT)
         assertEquals(Confidence.CONFIDENT, vm.state.value.draftConfidence)
@@ -210,11 +235,11 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun sendComposerMessageClearsComposerText() = runTest {
+    fun sendComposerMessageClearsComposerText() = runSessionTest {
         val session = newSession("s1", "Goal", 0L)
         container.sessions.save(session)
 
-        val vm = SessionViewModel("s1", container)
+        val vm = createViewModel("s1", container)
         vm.setComposerText("Hello teacher")
         vm.sendComposerMessage()
 
@@ -222,11 +247,11 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun toggleAnsweredExpandedTogglesKey() = runTest {
+    fun toggleAnsweredExpandedTogglesKey() = runSessionTest {
         val session = newSession("s1", "Goal", 0L)
         container.sessions.save(session)
 
-        val vm = SessionViewModel("s1", container)
+        val vm = createViewModel("s1", container)
         assertFalse("k1" in vm.state.value.expandedAnsweredIds)
 
         vm.toggleAnsweredExpanded("k1")
@@ -288,7 +313,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun roadmapAndDebriefViewModelNavigationState() = runTest {
+    fun roadmapAndDebriefViewModelNavigationState() = runSessionTest {
         val run = StepRun(
             stepId = "s1",
             attempt = 1,
@@ -305,7 +330,7 @@ class SessionViewModelAndDualModeTest {
         )
         container.sessions.save(session)
 
-        val vm = SessionViewModel("s1", container)
+        val vm = createViewModel("s1", container)
         assertIs<LessonStage.Debrief>(vm.state.value.session?.lessonStage())
 
         vm.exitLessonToRoadmap()
@@ -324,7 +349,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun uiStateStreamsTextWhileRunningAndClearsWhenIdle() = runTest {
+    fun uiStateStreamsTextWhileRunningAndClearsWhenIdle() = runSessionTest {
         val channel = ByteChannel(autoFlush = true)
         val engine = MockEngine {
             respond(
@@ -340,7 +365,7 @@ class SessionViewModelAndDualModeTest {
         )
         streamingContainer.sessions.save(newSession("s-stream", "Tides", 0L))
 
-        val vm = SessionViewModel("s-stream", streamingContainer)
+        val vm = createViewModel("s-stream", streamingContainer)
         val chunk1 = (
             "event: content_block_start\n" +
                 """data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""" + "\n" +
@@ -370,7 +395,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun tangentQuestionsKeepSessionMessagesAndGraphUntouched() = runTest {
+    fun tangentQuestionsKeepSessionMessagesAndGraphUntouched() = runSessionTest {
         val run = StepRun(
             stepId = "s1",
             attempt = 1,
@@ -405,7 +430,7 @@ class SessionViewModelAndDualModeTest {
                 replies.removeFirst()
         }
 
-        val vm = SessionViewModel("s1", container) { _, _ -> fakeClient }
+        val vm = createViewModel("s1", container) { _, _ -> fakeClient }
         vm.openTangent()
         assertTrue(vm.state.value.tangent.open)
 
@@ -440,7 +465,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun tangentMissingKeyReportsInlineErrorWithoutCallingModelOrTouchingSession() = runTest {
+    fun tangentMissingKeyReportsInlineErrorWithoutCallingModelOrTouchingSession() = runSessionTest {
         val noKeyContainer = AppContainer(
             Path(SystemTemporaryDirectory, "lh-ui-nokey-${Uuid.random()}").toString(),
             MemorySecrets(),
@@ -453,7 +478,7 @@ class SessionViewModelAndDualModeTest {
         noKeyContainer.sessions.save(session)
 
         var modelCalls = 0
-        val vm = SessionViewModel("s1", noKeyContainer) { _, _ ->
+        val vm = createViewModel("s1", noKeyContainer) { _, _ ->
             object : ModelClient {
                 override suspend fun complete(prompt: PromptParts, messages: List<LhMessage>, tools: List<ToolSpec>): ModelReply {
                     modelCalls++
@@ -476,7 +501,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun tangentApiErrorRollsBackPendingMessageAndRestoresInput() = runTest {
+    fun tangentApiErrorRollsBackPendingMessageAndRestoresInput() = runSessionTest {
         val initialMessages = listOf(
             LhMessage.User("I want to understand: Why is the sky blue?"),
             LhMessage.Assistant("Ready.", emptyList()),
@@ -489,7 +514,7 @@ class SessionViewModelAndDualModeTest {
                 throw ModelException("Unauthorized", status = 401)
             }
         }
-        val vm = SessionViewModel("s1", container) { _, _ -> failingClient }
+        val vm = createViewModel("s1", container) { _, _ -> failingClient }
 
         vm.openTangent()
         vm.setTangentInput("Why blue?")
@@ -503,7 +528,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun tangentUsesFastModelAndRecordsSessionUsageWithoutTouchingTranscript() = runTest {
+    fun tangentUsesFastModelAndRecordsSessionUsageWithoutTouchingTranscript() = runSessionTest {
         container.settings.save(
             container.settings.settings.value.copy(
                 model = "claude-sonnet-4-5",
@@ -533,7 +558,7 @@ class SessionViewModelAndDualModeTest {
         container.sessions.save(session)
 
         val usedModels = mutableListOf<String>()
-        val vm = SessionViewModel("s-tan-usage", container) { settings, _ ->
+        val vm = createViewModel("s-tan-usage", container) { settings, _ ->
             usedModels += settings.model
             object : ModelClient {
                 override suspend fun complete(prompt: PromptParts, messages: List<LhMessage>, tools: List<ToolSpec>): ModelReply =
@@ -564,7 +589,7 @@ class SessionViewModelAndDualModeTest {
     }
 
     @Test
-    fun batchedCheckQuestionsProgressLocallyAcrossReopenAndResumeOnlyAfterLastAnswer() = runTest {
+    fun batchedCheckQuestionsProgressLocallyAcrossReopenAndResumeOnlyAfterLastAnswer() = runSessionTest {
         var teacherRequests = 0
         val engine = MockEngine { request ->
             if (request.headers[HttpHeaders.Accept] == "text/event-stream") {
@@ -635,7 +660,7 @@ class SessionViewModelAndDualModeTest {
         val initialAsked = session.transcript(batchContainer.json, run).filterIsInstance<TranscriptItem.Asked>()
         assertEquals(listOf("q1"), initialAsked.map { it.question.callId })
 
-        val vm = SessionViewModel("s-batch", batchContainer)
+        val vm = createViewModel("s-batch", batchContainer)
         var reopenedVm: SessionViewModel? = null
         try {
             assertEquals(0, teacherRequests)
@@ -657,7 +682,7 @@ class SessionViewModelAndDualModeTest {
             assertEquals(null, transcriptAfterQ1[1].answer)
 
             // Simulate app reopen mid-batch -> resumeIfNeeded must NOT call the model; Q2 stays pending
-            val reopened = SessionViewModel("s-batch", batchContainer).also { reopenedVm = it }
+            val reopened = createViewModel("s-batch", batchContainer).also { reopenedVm = it }
             assertEquals(0, teacherRequests)
             assertFalse(reopened.state.value.running)
             assertEquals("q2", reopened.state.value.session?.pendingQuestion()?.callId)
