@@ -89,6 +89,7 @@ class TeachingAgent(
         var practiceResults = state.session.practiceResults
         var graph = state.graph
         var acceptedQuestions = 0
+        var acceptedWritten = false
         var batchingChecks = false
         val marksStepDoneInTurn = teaching && !practice && reply.toolCalls.any { call ->
             call.name == TeacherTools.SET_STEP_STATUS &&
@@ -97,8 +98,17 @@ class TeachingAgent(
         var probes = state.session.messages.filterIsInstance<LhMessage.Assistant>()
             .flatMap { it.toolCalls }.count { it.toQuestion()?.purpose == QuestionPurpose.PROBE }
         val results = mutableListOf<LhMessage.ToolResult>()
-        val answeredIds = state.session.messages.filterIsInstance<LhMessage.ToolResult>()
-            .mapTo(HashSet()) { it.callId }
+        val resultByCallId = state.session.messages.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
+        val answeredIds = resultByCallId.keys
+        val answeredWrittenIds = state.session.messages.filterIsInstance<LhMessage.Assistant>()
+            .flatMap { it.toolCalls }
+            .filter { call ->
+                call.toQuestion()?.kind == QuestionKind.WRITTEN &&
+                    resultByCallId[call.id]?.isError == false
+            }
+            .mapTo(HashSet()) { it.id }
+        val alreadyGradedIds = state.session.writtenGrades().keys
+        val gradedInTurn = mutableSetOf<String>()
         val priorPracticeQuestions = state.session.messages.filterIsInstance<LhMessage.Assistant>()
             .flatMap { it.toolCalls }
             .mapNotNull { it.toQuestion() }
@@ -112,25 +122,40 @@ class TeachingAgent(
                 when {
                     closedRun != null || marksStepDoneInTurn ->
                         results += LhMessage.ToolResult(call.id, "Step finished. Stop.", isError = true)
+                    probeSummary != null ->
+                        results += LhMessage.ToolResult(call.id, "Probing finished. Do not ask more questions.", isError = true)
                     teaching && !practice && openRun == null && plan.isEmpty() ->
                         results += LhMessage.ToolResult(call.id, "Call set_plan first before asking questions.", isError = true)
-                    openRun != null && stepQuestions >= maxStepQuestions -> {
+                    openRun != null && question.purpose != QuestionPurpose.PREFERENCE && stepQuestions >= maxStepQuestions -> {
                         results += LhMessage.ToolResult(call.id, "Question limit reached for this step. Wrapping up.", isError = true)
                         if (acceptedQuestions == 0) {
                             closedRun = openRun
                             closeReason = StepCloseReason.QUESTION_CAP
                         }
                     }
+                    acceptedQuestions > 0 && (acceptedWritten || question.kind == QuestionKind.WRITTEN) ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. Ask a written question on its own.", isError = true)
                     acceptedQuestions > 0 && (!batchingChecks || question.purpose != QuestionPurpose.CHECK) ->
                         results += LhMessage.ToolResult(call.id, "Not shown. Ask one question at a time and wait for its answer.", isError = true)
                     acceptedQuestions >= MAX_BATCH_QUESTIONS ->
                         results += LhMessage.ToolResult(call.id, "Not shown. Ask at most $MAX_BATCH_QUESTIONS check questions in one turn.", isError = true)
-                    practice && question.purpose != QuestionPurpose.PRACTICE ->
-                        results += LhMessage.ToolResult(call.id, "In practice, ask_question must use purpose practice.", isError = true)
+                    question.kind == QuestionKind.WRITTEN && !allowWrittenQuestions ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. The learner answers by tapping; ask this as multiple choice.", isError = true)
+                    practice && question.purpose != QuestionPurpose.PRACTICE &&
+                        !(question.purpose == QuestionPurpose.PREFERENCE && question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK)) ->
+                        results += LhMessage.ToolResult(call.id, "In practice, ask_question must use purpose practice or preference.", isError = true)
                     !practice && question.purpose == QuestionPurpose.PRACTICE ->
                         results += LhMessage.ToolResult(call.id, "purpose practice is only for practice sessions.", isError = true)
-                    question.options.isNotEmpty() && question.correctOption == null ->
+                    question.purpose == QuestionPurpose.PREFERENCE && question.kind !in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. Preference questions must use kind pick or multi_pick.", isError = true)
+                    question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) && question.purpose == QuestionPurpose.CHECK ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. A check question must be gradable; use choice or multi_choice.", isError = true)
+                    question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) && question.options.size < 2 ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. Pick questions need at least two options.", isError = true)
+                    question.kind == QuestionKind.CHOICE && (question.options.isEmpty() || question.correctOption == null) ->
                         results += LhMessage.ToolResult(call.id, "Not shown. A multiple-choice question needs correct_option: the exact text of the one correct option, copied from options.", isError = true)
+                    question.kind == QuestionKind.MULTI_CHOICE && (question.options.size < 2 || question.correctOptions.size < 2) ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. A multi_choice question needs at least two correct_options copied from options.", isError = true)
                     question.purpose == QuestionPurpose.PROBE && maxProbes != null && probes >= maxProbes ->
                         results += LhMessage.ToolResult(call.id, "Probing is finished. Call probe_done now with your summary.", isError = true)
                     practice && state.session.practiceTargets.any { target ->
@@ -139,20 +164,33 @@ class TeachingAgent(
                     } -> results += LhMessage.ToolResult(call.id, "Do not name the target proposition in the problem.", isError = true)
                     else -> {
                         if (acceptedQuestions == 0) {
-                            batchingChecks = teaching && !practice && question.purpose == QuestionPurpose.CHECK
+                            acceptedWritten = question.kind == QuestionKind.WRITTEN
+                            batchingChecks = teaching && !practice &&
+                                question.purpose == QuestionPurpose.CHECK &&
+                                question.kind in listOf(QuestionKind.CHOICE, QuestionKind.MULTI_CHOICE)
                         }
                         acceptedQuestions++
                         if (question.purpose == QuestionPurpose.PROBE) probes++
-                        if (openRun != null) stepQuestions++
+                        if (openRun != null && question.purpose != QuestionPurpose.PREFERENCE) stepQuestions++
                     }
                 }
                 return@forEach
             }
             val outcome = when (call.name) {
+                TeacherTools.GRADE_ANSWER -> {
+                    val grade = call.toWrittenGrade()
+                    when {
+                        grade == null -> Outcome.error("grade_answer needs call_id and verdict (correct, partial, or incorrect).")
+                        grade.callId !in answeredWrittenIds -> Outcome.error("call_id must match an answered written question.")
+                        grade.callId in alreadyGradedIds || !gradedInTurn.add(grade.callId) ->
+                            Outcome.error("Question ${grade.callId} has already been graded.")
+                        else -> Outcome("Graded.")
+                    }
+                }
                 TeacherTools.PROBE_DONE -> when {
                     practice -> Outcome.error("probe_done is not used in practice.")
                     teaching -> Outcome.error("Probing is already finished. Teach from the summary you were given.")
-                    acceptedQuestions > 0 || probeSummary != null -> Outcome.error("Call probe_done alone, once, without a question.")
+                    acceptedQuestions > 0 || probeSummary != null -> Outcome.error("Call probe_done alone (or with grade_answer), once, without a question.")
                     call.arguments.string("summary").isNullOrBlank() -> Outcome.error("probe_done needs a non-empty summary.")
                     else -> Outcome("Probing finished. A teacher takes over.").also { probeSummary = call.arguments.string("summary")?.trim() }
                 }

@@ -46,8 +46,12 @@ class TeachingAgentTest {
         }
     }
 
-    private fun agent(client: ModelClient, maxModelCalls: Int = 8, maxProbes: Int? = null) =
-        TeachingAgent(client, { now++ }, maxModelCalls, maxProbes)
+    private fun agent(
+        client: ModelClient,
+        maxModelCalls: Int = 8,
+        maxProbes: Int? = null,
+        allowWrittenQuestions: Boolean = true,
+    ) = TeachingAgent(client, { now++ }, maxModelCalls, maxProbes, allowWrittenQuestions = allowWrittenQuestions)
 
     private fun call(id: String, name: String, arguments: JsonObjectBuilder.() -> Unit) =
         ToolCall(id, name, buildJsonObject(arguments))
@@ -582,5 +586,119 @@ class TeachingAgentTest {
         assertEquals("pr2", predictErr.callId)
         assertTrue(predictErr.isError)
         assertEquals("pr1", assertIs<SessionStatus.AwaitingAnswer>(predictRes.session.status()).question.callId)
+    }
+
+    @Test
+    fun rejectsWrittenQuestionsWhenDisabledAndDisallowsBatchingWritten() = runTest {
+        val disabledClient = ScriptedClient(
+            ModelReply("", listOf(question("q1", "Explain in words?", purpose = "probe"))),
+            ModelReply("Let's use choices.", listOf(checkMcq("q2", "Pick one?"))),
+        )
+        val res1 = agent(disabledClient, allowWrittenQuestions = false).run(start) {}
+        val err1 = res1.session.messages.filterIsInstance<LhMessage.ToolResult>().first { it.callId == "q1" }
+        assertTrue(err1.isError)
+        assertTrue(err1.content.contains("tapping", ignoreCase = true))
+
+        val step = PlanStep("s1", "Step 1")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session.copy(plan = listOf(step)).withStepRunStarted(step, 100L),
+        )
+        val batchWithWritten = ScriptedClient(
+            ModelReply(
+                "",
+                listOf(
+                    checkMcq("c1", "First check?"),
+                    question("w1", "Explain why?", purpose = "check"),
+                ),
+            ),
+        )
+        val res2 = agent(batchWithWritten, allowWrittenQuestions = true).run(inStep) {}
+        val w1Err = res2.session.messages.filterIsInstance<LhMessage.ToolResult>().single()
+        assertEquals("w1", w1Err.callId)
+        assertTrue(w1Err.isError)
+        assertTrue(w1Err.content.contains("on its own", ignoreCase = true))
+    }
+
+    @Test
+    fun validatesMultiChoiceAndGlobalPreferencePickQuestions() = runTest {
+        val step = PlanStep("s1", "Step 1")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session.copy(plan = listOf(step)).withStepRunStarted(step, 100L),
+        )
+        val badMultiChoice = call("mc_bad", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Select all that apply")
+            put("purpose", "check")
+            put("kind", "multi_choice")
+            putJsonArray("options") { add("A"); add("B"); add("C"); add("D") }
+            putJsonArray("correct_options") { add("A") } // fewer than 2
+        }
+        val badPickCheck = call("pick_bad", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Pick one?")
+            put("purpose", "check")
+            put("kind", "pick")
+            putJsonArray("options") { add("A"); add("B") }
+        }
+        val goodPrefPick = call("pref_ok", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Which area next?")
+            put("purpose", "preference")
+            put("kind", "multi_pick")
+            putJsonArray("options") { add("LaunchedEffect"); add("DisposableEffect"); add("SideEffect") }
+        }
+        val client = ScriptedClient(
+            ModelReply("", listOf(badMultiChoice)),
+            ModelReply("", listOf(badPickCheck)),
+            ModelReply("Your choice.", listOf(goodPrefPick)),
+        )
+
+        val result = agent(client, allowWrittenQuestions = false).run(inStep) {}
+        val errors = result.session.messages.filterIsInstance<LhMessage.ToolResult>()
+        assertEquals(2, errors.size)
+        assertTrue(errors.all { it.isError })
+        val pending = assertIs<SessionStatus.AwaitingAnswer>(result.session.status()).question
+        assertEquals("pref_ok", pending.callId)
+        assertEquals(QuestionKind.MULTI_PICK, pending.kind)
+        assertEquals(QuestionPurpose.PREFERENCE, pending.purpose)
+    }
+
+    @Test
+    fun gradeAnswerValidatesTargetAndCanCoexistWithProbeDone() = runTest {
+        val writtenProbe = question("wq1", "What is a wave?", purpose = "probe")
+        val gradeBadTarget = call("g_bad", TeacherTools.GRADE_ANSWER) {
+            put("call_id", "missing_id")
+            put("verdict", "correct")
+            put("got_right", "Everything")
+        }
+        val gradeGood = call("g_ok", TeacherTools.GRADE_ANSWER) {
+            put("call_id", "wq1")
+            put("verdict", "partial")
+            put("got_right", "Mentioned oscillation.")
+            put("missing", "Missed energy transfer.")
+            put("model_answer", "A wave transfers energy via oscillation.")
+        }
+        val probeDone = call("pd1", TeacherTools.PROBE_DONE) {
+            put("summary", "Understands oscillation, needs energy transfer.")
+        }
+        val plan = call("p1", TeacherTools.SET_PLAN) {
+            putJsonArray("steps") { addJsonObject { put("id", "s1"); put("title", "Energy transfer") } }
+        }
+        val client = ScriptedClient(
+            ModelReply("", listOf(writtenProbe)),
+            ModelReply("", listOf(gradeBadTarget)),
+            ModelReply("", listOf(gradeGood, probeDone)),
+            ModelReply("", listOf(plan)),
+        )
+
+        val first = agent(client, allowWrittenQuestions = true).run(start) {}
+        val q = assertIs<SessionStatus.AwaitingAnswer>(first.session.status()).question
+        val answered = first.session.withAnswer(q, LearnerAnswer("It oscillates", confidence = Confidence.UNSURE), json, now++)
+
+        val finished = agent(client, allowWrittenQuestions = true).run(first.copy(session = answered)) {}
+
+        val toolResults = finished.session.messages.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
+        assertTrue(toolResults.getValue("g_bad").isError)
+        assertFalse(toolResults.getValue("g_ok").isError)
+        assertFalse(toolResults.getValue("pd1").isError)
+        assertEquals(SessionPhase.TEACHING, finished.session.phase)
+        assertEquals(AnswerVerdict.PARTIAL, finished.session.writtenGrades().getValue("wq1").verdict)
     }
 }

@@ -14,8 +14,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PracticeAgentTest {
@@ -29,7 +31,8 @@ class PracticeAgentTest {
             queue.removeFirst()
     }
 
-    private fun agent(client: ModelClient) = TeachingAgent(client, { now++ })
+    private fun agent(client: ModelClient, allowWrittenQuestions: Boolean = true) =
+        TeachingAgent(client, { now++ }, allowWrittenQuestions = allowWrittenQuestions)
 
     private fun call(id: String, name: String, arguments: JsonObjectBuilder.() -> Unit) =
         ToolCall(id, name, buildJsonObject(arguments))
@@ -231,6 +234,33 @@ class PracticeAgentTest {
         val review = result.graph.byId(id)!!.review
         assertEquals(1, review.reviewCount)
         assertEquals(1.0, review.intervalDays)
+    }
+
+    @Test
+    fun practiceAllowsPreferencePickAndRejectsWrittenWhenDisabled() = runTest {
+        val start = practiceState()
+        val written = call("w1", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Write out why.")
+            put("purpose", "practice")
+        }
+        val prefPick = call("p1", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Which topic to focus on next?")
+            put("purpose", "preference")
+            put("kind", "pick")
+            putJsonArray("options") { add(kotlinx.serialization.json.JsonPrimitive("Wave speed")); add(kotlinx.serialization.json.JsonPrimitive("Interference")) }
+        }
+        val client = ScriptedClient(
+            ModelReply("", listOf(written)),
+            ModelReply("", listOf(prefPick)),
+        )
+
+        val result = agent(client, allowWrittenQuestions = false).run(start) {}
+        val err = result.session.messages.filterIsInstance<LhMessage.ToolResult>().first { it.callId == "w1" }
+        assertTrue(err.isError)
+        val pending = assertIs<SessionStatus.AwaitingAnswer>(result.session.status()).question
+        assertEquals("p1", pending.callId)
+        assertEquals(QuestionKind.PICK, pending.kind)
+        assertEquals(QuestionPurpose.PREFERENCE, pending.purpose)
     }
 
     @Test
