@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.esum.learnfarmore.AppContainer
 import com.esum.learnfarmore.agent.ModelClient
 import com.esum.learnfarmore.agent.Question
+import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.agent.SessionStatus
 import com.esum.learnfarmore.agent.TangentMessage
 import com.esum.learnfarmore.agent.TangentResponder
@@ -69,10 +70,14 @@ class SessionViewModel(
         val viewingRoadmap: Boolean = false,
         val forceClassicChat: Boolean = false,
         val displayMode: SessionDisplayMode = SessionDisplayMode.FOCUS,
+        val allowWrittenQuestions: Boolean = false,
         val draftQuestionId: String? = null,
         val draftAnswer: String = "",
         val draftThinking: String = "",
         val draftConfidence: Confidence? = null,
+        val draftSelections: Set<String> = emptySet(),
+        val draftOtherText: String = "",
+        val draftLetTutorPick: Boolean = false,
         val composerText: String = "",
         val expandedAnsweredIds: Set<String> = emptySet(),
         val tangent: TangentUiState = TangentUiState(),
@@ -86,6 +91,9 @@ class SessionViewModel(
         val draftAnswer: String = "",
         val draftThinking: String = "",
         val draftConfidence: Confidence? = null,
+        val draftSelections: Set<String> = emptySet(),
+        val draftOtherText: String = "",
+        val draftLetTutorPick: Boolean = false,
         val composerText: String = "",
         val expandedAnsweredIds: Set<String> = emptySet(),
         val tangent: TangentUiState = TangentUiState(),
@@ -93,7 +101,8 @@ class SessionViewModel(
 
     private val teacher = container.teacher
     private val initialSession = container.sessions.get(sessionId)
-    private val initialMode = container.settings.settings.value.defaultSessionMode
+    private val initialSettings = container.settings.settings.value
+    private val initialMode = initialSettings.defaultSessionMode
     private var tangentJob: Job? = null
 
     private val draftState = MutableStateFlow(
@@ -107,7 +116,8 @@ class SessionViewModel(
         container.sessions.sessions.map { all -> all.firstOrNull { it.id == sessionId } },
         teacher.states.map { it[sessionId] ?: RunState() },
         draftState,
-    ) { session, run, draft ->
+        container.settings.settings,
+    ) { session, run, draft, settings ->
         val synced = syncDraftForQuestion(draft, session?.pendingQuestion()?.callId)
         UiState(
             session = session,
@@ -120,10 +130,14 @@ class SessionViewModel(
             viewingRoadmap = synced.viewingRoadmap,
             forceClassicChat = synced.forceClassicChat,
             displayMode = synced.displayMode,
+            allowWrittenQuestions = settings.allowWrittenQuestions,
             draftQuestionId = synced.draftQuestionId,
             draftAnswer = synced.draftAnswer,
             draftThinking = synced.draftThinking,
             draftConfidence = synced.draftConfidence,
+            draftSelections = synced.draftSelections,
+            draftOtherText = synced.draftOtherText,
+            draftLetTutorPick = synced.draftLetTutorPick,
             composerText = synced.composerText,
             expandedAnsweredIds = synced.expandedAnsweredIds,
             tangent = synced.tangent,
@@ -138,6 +152,7 @@ class SessionViewModel(
             debriefing = teacher.states.value[sessionId]?.debriefing == true,
             debriefError = teacher.states.value[sessionId]?.debriefError,
             displayMode = initialMode,
+            allowWrittenQuestions = initialSettings.allowWrittenQuestions,
             draftQuestionId = initialSession?.pendingQuestion()?.callId,
         ),
     )
@@ -337,7 +352,68 @@ class SessionViewModel(
             synced.copy(
                 draftAnswer = value,
                 draftConfidence = if (isDontKnow) null else synced.draftConfidence,
+                draftSelections = if (isDontKnow) emptySet() else synced.draftSelections,
             )
+        }
+    }
+
+    fun toggleDraftSelection(questionId: String, option: String) {
+        draftState.update { current ->
+            val synced = syncDraftForQuestion(current, questionId)
+            val next = if (option in synced.draftSelections) {
+                synced.draftSelections - option
+            } else {
+                synced.draftSelections + option
+            }
+            val clearedDontKnow = if (synced.draftAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)) {
+                ""
+            } else {
+                synced.draftAnswer
+            }
+            synced.copy(
+                draftAnswer = clearedDontKnow,
+                draftSelections = next,
+                draftLetTutorPick = false,
+            )
+        }
+    }
+
+    fun toggleSelectAllDraftOptions(questionId: String, options: List<String>) {
+        draftState.update { current ->
+            val synced = syncDraftForQuestion(current, questionId)
+            val allSelected = options.isNotEmpty() && options.all { it in synced.draftSelections }
+            val next = if (allSelected) emptySet() else options.toSet()
+            synced.copy(
+                draftSelections = next,
+                draftLetTutorPick = false,
+            )
+        }
+    }
+
+    fun setDraftOtherText(questionId: String, value: String) {
+        draftState.update { current ->
+            val synced = syncDraftForQuestion(current, questionId)
+            synced.copy(
+                draftOtherText = value,
+                draftLetTutorPick = if (value.isNotBlank()) false else synced.draftLetTutorPick,
+            )
+        }
+    }
+
+    fun setDraftLetTutorPick(questionId: String, enabled: Boolean) {
+        draftState.update { current ->
+            val synced = syncDraftForQuestion(current, questionId)
+            synced.copy(
+                draftLetTutorPick = enabled,
+                draftSelections = if (enabled) emptySet() else synced.draftSelections,
+                draftOtherText = if (enabled) "" else synced.draftOtherText,
+            )
+        }
+    }
+
+    fun setAllowWrittenQuestions(enabled: Boolean) {
+        viewModelScope.launch {
+            container.settings.setAllowWrittenQuestions(enabled)
         }
     }
 
@@ -366,20 +442,87 @@ class SessionViewModel(
 
     fun submitDraftAnswer(question: Question) {
         val synced = syncDraftForQuestion(draftState.value, question.callId)
-        val answerText = synced.draftAnswer.trim()
-        if (answerText.isBlank()) return
-        val isDontKnow = answerText.equals(TeacherTools.DONT_KNOW, ignoreCase = true)
-        val confidence = if (isDontKnow) Confidence.GUESS else synced.draftConfidence ?: return
         val thinkingText = synced.draftThinking.trim()
+        val learnerAnswer: LearnerAnswer = when (question.kind) {
+            QuestionKind.CHOICE, QuestionKind.WRITTEN -> {
+                val answerText = synced.draftAnswer.trim()
+                if (answerText.isBlank()) return
+                val isDontKnow = answerText.equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+                val confidence = if (isDontKnow) Confidence.GUESS else synced.draftConfidence ?: return
+                LearnerAnswer(
+                    answer = if (isDontKnow) TeacherTools.DONT_KNOW else answerText,
+                    thinking = thinkingText,
+                    confidence = confidence,
+                )
+            }
+            QuestionKind.MULTI_CHOICE -> {
+                val isDontKnow = synced.draftAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+                if (isDontKnow) {
+                    LearnerAnswer(
+                        answer = TeacherTools.DONT_KNOW,
+                        thinking = thinkingText,
+                        confidence = Confidence.GUESS,
+                    )
+                } else {
+                    val ordered = question.options.filter { it in synced.draftSelections }
+                    if (ordered.isEmpty()) return
+                    val confidence = synced.draftConfidence ?: return
+                    LearnerAnswer(
+                        answer = ordered.joinToString(", "),
+                        thinking = thinkingText,
+                        confidence = confidence,
+                        selections = ordered,
+                    )
+                }
+            }
+            QuestionKind.PICK -> {
+                val answerText = synced.draftAnswer.trim()
+                if (answerText.isBlank()) return
+                LearnerAnswer(
+                    answer = answerText,
+                    thinking = thinkingText,
+                    confidence = null,
+                    selections = listOf(answerText),
+                )
+            }
+            QuestionKind.MULTI_PICK -> {
+                if (synced.draftLetTutorPick) {
+                    LearnerAnswer(
+                        answer = "Not sure — tutor will pick",
+                        thinking = thinkingText,
+                        confidence = null,
+                        letTutorPick = true,
+                    )
+                } else {
+                    val ordered = question.options.filter { it in synced.draftSelections }
+                    val other = synced.draftOtherText.trim()
+                    if (ordered.isEmpty() && other.isBlank()) return
+                    val parts = buildList {
+                        addAll(ordered)
+                        if (other.isNotBlank()) add(other)
+                    }
+                    LearnerAnswer(
+                        answer = parts.joinToString(", "),
+                        thinking = thinkingText,
+                        confidence = null,
+                        selections = ordered,
+                        other = other,
+                    )
+                }
+            }
+        }
         draftState.update {
             it.copy(
                 draftQuestionId = null,
                 draftAnswer = "",
                 draftThinking = "",
                 draftConfidence = null,
+                draftSelections = emptySet(),
+                draftOtherText = "",
+                draftLetTutorPick = false,
             )
         }
-        answer(question, LearnerAnswer(answerText, thinkingText, confidence))
+        answer(question, learnerAnswer)
     }
 
     fun sendComposerMessage() {
@@ -417,6 +560,9 @@ class SessionViewModel(
                 draftAnswer = "",
                 draftThinking = "",
                 draftConfidence = null,
+                draftSelections = emptySet(),
+                draftOtherText = "",
+                draftLetTutorPick = false,
             )
         }
 }

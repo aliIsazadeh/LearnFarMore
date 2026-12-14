@@ -49,6 +49,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val normalAccentColor: NormalAccentColor = NormalAccentColor.ROASTED_PECAN,
         val fontSize: FontSizePreset = FontSizePreset.DEFAULT,
         val language: AppLanguage = AppLanguage.ENGLISH,
+        val allowWrittenQuestions: Boolean = false,
     )
 
     private val persistMutex = Mutex()
@@ -69,6 +70,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 normalAccentColor = it.normalAccentColor,
                 fontSize = it.fontSize,
                 language = it.language,
+                allowWrittenQuestions = it.allowWrittenQuestions,
             )
         }
     )
@@ -177,6 +179,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setLanguage(language: AppLanguage) {
         _state.update { it.copy(language = language) }
         persistPreferences()
+    }
+
+    fun setAllowWrittenQuestions(enabled: Boolean) {
+        _state.update { it.copy(allowWrittenQuestions = enabled) }
+        viewModelScope.launch {
+            persistMutex.withLock {
+                container.settings.setAllowWrittenQuestions(enabled)
+            }
+        }
     }
 
     private fun persistPreferences() {
@@ -300,6 +311,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                     fontSize = current.fontSize,
                     language = current.language,
                     fastModel = current.fastModel.trim(),
+                    allowWrittenQuestions = current.allowWrittenQuestions,
                 ),
                 apiKey = current.apiKey.ifBlank { null },
                 tokenLabel = current.tokenLabel,
@@ -341,6 +353,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 normalAccentColor = persisted.normalAccentColor,
                 fontSize = persisted.fontSize,
                 language = persisted.language,
+                allowWrittenQuestions = persisted.allowWrittenQuestions,
                 hasStoredKey = persisted.activeToken() != null,
                 savedCount = if (statusMessage != null) current.savedCount + 1 else current.savedCount,
                 statusMessage = statusMessage ?: current.statusMessage,
