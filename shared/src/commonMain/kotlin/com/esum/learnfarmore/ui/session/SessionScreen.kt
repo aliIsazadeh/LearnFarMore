@@ -1063,6 +1063,7 @@ internal fun purposeLabel(purpose: QuestionPurpose): String = when (purpose) {
     QuestionPurpose.PREDICT -> "Predict"
     QuestionPurpose.CHECK -> "Check"
     QuestionPurpose.PRACTICE -> "Practice"
+    QuestionPurpose.PREFERENCE -> "Preference"
 }
 
 internal fun confidenceLabel(confidence: Confidence): String = when (confidence) {

@@ -100,8 +100,9 @@ private fun TrailCard(item: TrailItem) {
                     if (answer == null) {
                         Text("Waiting for your answer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
+                        val confSuffix = answer.confidence?.let { " (${it.name.lowercase()})" }.orEmpty()
                         Text(
-                            "You: ${answer.answer} (${answer.confidence.name.lowercase()})",
+                            "You: ${answer.answer}$confSuffix",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -124,4 +125,5 @@ private fun purposeLabel(purpose: QuestionPurpose) = when (purpose) {
     QuestionPurpose.PREDICT -> "Prediction"
     QuestionPurpose.CHECK -> "Check"
     QuestionPurpose.PRACTICE -> "Practice"
+    QuestionPurpose.PREFERENCE -> "Preference"
 }

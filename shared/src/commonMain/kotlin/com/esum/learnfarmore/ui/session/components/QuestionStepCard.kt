@@ -220,11 +220,13 @@ fun AnsweredQuestionCard(
                         )
                     }
                 }
-                Text(
-                    text = confidenceLabel(answer.confidence),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                )
+                answer.confidence?.let { confidence ->
+                    Text(
+                        text = confidenceLabel(confidence),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
 
             // Question Prompt
