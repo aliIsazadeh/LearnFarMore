@@ -2,9 +2,11 @@ package com.esum.learnfarmore.ui.trail
 
 import com.esum.learnfarmore.agent.QuestionPurpose
 import com.esum.learnfarmore.agent.TeacherTools
+import com.esum.learnfarmore.agent.WrittenGrade
 import com.esum.learnfarmore.agent.objects
 import com.esum.learnfarmore.agent.string
 import com.esum.learnfarmore.agent.toQuestion
+import com.esum.learnfarmore.agent.writtenGrades
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.domain.LhMessage
 import com.esum.learnfarmore.domain.Session
@@ -25,12 +27,14 @@ sealed interface TrailItem {
         val purpose: QuestionPurpose,
         val prompt: String,
         val answer: LearnerAnswer?,
+        val writtenGrade: WrittenGrade? = null,
     ) : TrailItem
 }
 
 /** Rejected tool calls are left out; they never took effect. */
 fun Session.trail(json: Json): List<TrailItem> {
     val results = messages.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
+    val grades = writtenGrades()
     val titles = mutableMapOf<String, String>()
     return buildList {
         messages.forEachIndexed { index, message ->
@@ -43,10 +47,11 @@ fun Session.trail(json: Json): List<TrailItem> {
                 when {
                     question != null -> add(
                         TrailItem.Exchange(
-                            key,
-                            question.purpose,
-                            question.prompt,
-                            result?.let { runCatching { json.decodeFromString(LearnerAnswer.serializer(), it.content) }.getOrNull() },
+                            key = key,
+                            purpose = question.purpose,
+                            prompt = question.prompt,
+                            answer = result?.let { runCatching { json.decodeFromString(LearnerAnswer.serializer(), it.content) }.getOrNull() },
+                            writtenGrade = grades[question.callId],
                         ),
                     )
                     call.name == TeacherTools.NOTE_LEARNER_MODEL ->
