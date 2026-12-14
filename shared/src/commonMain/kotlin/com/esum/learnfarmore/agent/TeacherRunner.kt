@@ -351,7 +351,13 @@ class TeacherRunner(
     ): TeachingState {
         return try {
             var lastSavedGraph = graph.graph.value
-            TeachingAgent(client, clock, maxProbes = maxProbes, json = json)
+            TeachingAgent(
+                client = client,
+                clock = clock,
+                maxProbes = maxProbes,
+                json = json,
+                allowWrittenQuestions = provider.allowWrittenQuestions,
+            )
                 .run(
                     initial = TeachingState(session, lastSavedGraph, labels),
                     onStreamDelta = onStreamDelta,

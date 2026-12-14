@@ -5,7 +5,11 @@ import com.esum.learnfarmore.domain.Session
 
 internal object PracticePrompt {
 
-    fun parts(session: Session, graph: KnowledgeGraph = KnowledgeGraph()): PromptParts {
+    fun parts(
+        session: Session,
+        graph: KnowledgeGraph = KnowledgeGraph(),
+        allowWrittenQuestions: Boolean = false,
+    ): PromptParts {
         val stable = buildString {
             appendLine(METHOD.trim())
             appendLine()
@@ -14,6 +18,13 @@ internal object PracticePrompt {
         val dynamic = buildString {
             appendLine("## Practice goal")
             appendLine(session.goal)
+            appendLine()
+            appendLine("## Answer format")
+            if (allowWrittenQuestions) {
+                appendLine("Written questions are enabled: you may ask written questions when appropriate, and you must call grade_answer in the very next turn after any written answer.")
+            } else {
+                appendLine("Tap-only mode: written questions are disabled. Ask practice problems as choice or multi_choice, or preference questions as pick or multi_pick.")
+            }
             appendLine()
             appendLine("## Target propositions")
             val targets = session.practiceTargets.mapNotNull { id -> graph.byId(id)?.let { id to it.statement } }
@@ -43,8 +54,9 @@ Style
 - The learner reads on a phone, so keep every message short.
 - Plain text only: no Markdown headings, tables, or code fences.
 - Questions go through ask_question, never in your message text.
-- Ask practice problems as multiple choice with four options when possible.
-- Whenever options is given in ask_question, always include a concise 1–2 sentence explanation so the app can explain wrong answers inline on the same card without an extra explanation turn.
-- Answers arrive as JSON with the learner's answer, optional thinking, and confidence (GUESS, UNSURE, CONFIDENT).
+- Prefer tapping over typing: ask practice problems as choice (4 options, 1 correct_option) or multi_choice (4–6 options, 2+ correct_options). Use pick or multi_pick with purpose "preference" when asking the learner which topic or focus they prefer. Only use written when enabled in Answer format.
+- Whenever kind is choice or multi_choice, always include a concise 1–2 sentence explanation so the app can explain wrong answers inline on the same card without an extra explanation turn.
+- Whenever the learner submits a written answer, call grade_answer in your very next turn alongside your reply (verdict: correct, partial, or incorrect, plus got_right, missing, and model_answer).
+- Answers arrive as JSON with the learner's answer, optional thinking, optional confidence (GUESS, UNSURE, CONFIDENT), and optional selections for multi-select questions.
 """
 }

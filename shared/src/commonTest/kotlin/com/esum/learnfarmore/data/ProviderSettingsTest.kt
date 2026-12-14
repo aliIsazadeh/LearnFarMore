@@ -470,4 +470,17 @@ class ProviderSettingsTest {
         assertEquals("", repo.settings.value.fastModel)
         assertTrue(repo.settings.value.requiresApiKey())
     }
+
+    @Test
+    fun allowWrittenQuestionsDefaultsFalseAndPersistsAcrossSaves() = runTest {
+        val (_, repo) = newRepo()
+        assertFalse(repo.settings.value.allowWrittenQuestions)
+
+        repo.setAllowWrittenQuestions(true)
+        assertTrue(repo.settings.value.allowWrittenQuestions)
+
+        val legacyJson = """{"provider":"ANTHROPIC","model":"claude-sonnet-4-5"}"""
+        val decoded = Json { ignoreUnknownKeys = true }.decodeFromString(ProviderSettings.serializer(), legacyJson)
+        assertFalse(decoded.allowWrittenQuestions)
+    }
 }

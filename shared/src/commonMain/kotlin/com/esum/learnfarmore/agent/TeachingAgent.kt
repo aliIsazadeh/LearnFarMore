@@ -35,6 +35,7 @@ class TeachingAgent(
     private val maxProbes: Int? = null,
     private val maxStepQuestions: Int = DEFAULT_MAX_STEP_QUESTIONS,
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val allowWrittenQuestions: Boolean = false,
 ) {
 
     suspend fun run(
@@ -50,7 +51,7 @@ class TeachingAgent(
             onStreamReset()
             val reply = try {
                 client.completeStream(
-                    prompt = TeachingPrompt.parts(state.session, state.graph),
+                    prompt = TeachingPrompt.parts(state.session, state.graph, allowWrittenQuestions = allowWrittenQuestions),
                     messages = state.session.modelMessages(),
                     tools = TeachingPrompt.toolsFor(state.session),
                     onTextDelta = onStreamDelta,

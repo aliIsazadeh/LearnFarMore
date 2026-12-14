@@ -82,4 +82,25 @@ class PromptPartsAndGraphLookupTest {
         assertTrue(text.contains("p1: Statement 1"))
         assertTrue(text.contains("omitted"))
     }
+
+    @Test
+    fun promptReflectsAllowWrittenQuestionsAndDocumentsQuestionKinds() {
+        val session = newSession("s1", "Side effects in Jetpack Compose", 0)
+        val tapOnly = TeachingPrompt.parts(session, KnowledgeGraph(), allowWrittenQuestions = false)
+        val withWritten = TeachingPrompt.parts(session, KnowledgeGraph(), allowWrittenQuestions = true)
+
+        assertEquals(tapOnly.stable, withWritten.stable)
+        assertTrue(tapOnly.stable.contains("multi_pick"))
+        assertTrue(tapOnly.stable.contains("multi_choice"))
+        assertTrue(tapOnly.stable.contains("grade_answer"))
+        assertTrue(tapOnly.dynamic.contains("tapping", ignoreCase = true) || tapOnly.dynamic.contains("written", ignoreCase = true))
+        assertTrue(tapOnly.dynamic != withWritten.dynamic)
+
+        val practice = newPracticeSession("p1", emptyList(), KnowledgeGraph(), 0)
+        val practiceTapOnly = PracticePrompt.parts(practice, KnowledgeGraph(), allowWrittenQuestions = false)
+        val practiceWritten = PracticePrompt.parts(practice, KnowledgeGraph(), allowWrittenQuestions = true)
+        assertTrue(practiceTapOnly.stable.contains("multi_choice"))
+        assertTrue(practiceTapOnly.stable.contains("grade_answer"))
+        assertTrue(practiceTapOnly.dynamic != practiceWritten.dynamic)
+    }
 }
