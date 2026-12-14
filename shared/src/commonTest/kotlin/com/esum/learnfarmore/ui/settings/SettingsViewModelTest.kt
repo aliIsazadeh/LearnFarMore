@@ -1,5 +1,6 @@
 package com.esum.learnfarmore.ui.settings
 
+import androidx.lifecycle.viewModelScope
 import com.esum.learnfarmore.AppContainer
 import com.esum.learnfarmore.agent.newSession
 import com.esum.learnfarmore.data.AppLanguage
@@ -12,9 +13,13 @@ import com.esum.learnfarmore.data.SessionDisplayMode
 import com.esum.learnfarmore.data.ThemeMode
 import com.esum.learnfarmore.data.ThemeStyle
 import com.esum.learnfarmore.domain.SessionUsage
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -42,6 +47,21 @@ class SettingsViewModelTest {
     private val storePath = Path(SystemTemporaryDirectory, "lh-settings-test-${Uuid.random()}")
     private val secrets = MemorySecrets()
     private val container = AppContainer(storePath.toString(), secrets)
+    private val createdViewModels = mutableListOf<SettingsViewModel>()
+
+    private fun createViewModel(): SettingsViewModel =
+        SettingsViewModel(container).also { createdViewModels += it }
+
+    private fun runSettingsTest(block: suspend TestScope.() -> Unit) = runTest {
+        try {
+            block()
+        } finally {
+            createdViewModels.forEach { vm ->
+                vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+            createdViewModels.clear()
+        }
+    }
 
     @BeforeTest
     fun setUp() {
@@ -50,12 +70,14 @@ class SettingsViewModelTest {
 
     @AfterTest
     fun tearDown() {
+        createdViewModels.forEach { it.viewModelScope.cancel() }
+        createdViewModels.clear()
         Dispatchers.resetMain()
     }
 
     @Test
-    fun initialUiStateLoadsSettings() = runTest {
-        val vm = SettingsViewModel(container)
+    fun initialUiStateLoadsSettings() = runSettingsTest {
+        val vm = createViewModel()
         val state = vm.state.value
         assertEquals(ProviderKind.ANTHROPIC, state.provider)
         assertEquals(ProviderKind.ANTHROPIC.defaultModel, state.model)
@@ -67,8 +89,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun setProviderSwitchesOrPreservesModel() = runTest {
-        val vm = SettingsViewModel(container)
+    fun setProviderSwitchesOrPreservesModel() = runSettingsTest {
+        val vm = createViewModel()
         vm.setProvider(ProviderKind.GROK)
         assertEquals(ProviderKind.GROK, vm.state.value.provider)
         assertEquals(ProviderKind.GROK.defaultModel, vm.state.value.model)
@@ -81,15 +103,15 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun setProbeLimitFiltersNonDigits() = runTest {
-        val vm = SettingsViewModel(container)
+    fun setProbeLimitFiltersNonDigits() = runSettingsTest {
+        val vm = createViewModel()
         vm.setProbeLimit("1a2b3")
         assertEquals("123", vm.state.value.probeLimit)
     }
 
     @Test
-    fun setDefaultSessionModeAndSavePersistsChanges() = runTest {
-        val vm = SettingsViewModel(container)
+    fun setDefaultSessionModeAndSavePersistsChanges() = runSettingsTest {
+        val vm = createViewModel()
         vm.setDefaultSessionMode(SessionDisplayMode.CARDS)
         vm.setThemeMode(ThemeMode.DARK)
         vm.setFontSize(FontSizePreset.SMALL)
@@ -108,8 +130,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun removeKeyClearsStoredKey() = runTest {
-        val vm = SettingsViewModel(container)
+    fun removeKeyClearsStoredKey() = runSettingsTest {
+        val vm = createViewModel()
         vm.setApiKey("key-to-remove")
         vm.save()
         vm.state.first { it.savedCount == 1 && it.hasStoredKey }
@@ -121,8 +143,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun stackingTokensAcrossProvidersPreservesAllTokensAndAllowsSwitching() = runTest {
-        val vm = SettingsViewModel(container)
+    fun stackingTokensAcrossProvidersPreservesAllTokensAndAllowsSwitching() = runSettingsTest {
+        val vm = createViewModel()
 
         vm.setProvider(ProviderKind.ANTHROPIC)
         vm.setTokenLabel("Work Claude")
@@ -204,8 +226,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun setThemeStyleAndNormalAccentPersistImmediatelyAndAcrossSave() = runTest {
-        val vm = SettingsViewModel(container)
+    fun setThemeStyleAndNormalAccentPersistImmediatelyAndAcrossSave() = runSettingsTest {
+        val vm = createViewModel()
 
         vm.setThemeStyle(ThemeStyle.SCI_FI)
         vm.setNormalAccentColor(NormalAccentColor.OCEAN_SLATE)
@@ -226,8 +248,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun usageOverviewAggregatesAcrossSessions() = runTest {
-        val vm = SettingsViewModel(container)
+    fun usageOverviewAggregatesAcrossSessions() = runSettingsTest {
+        val vm = createViewModel()
         assertEquals(0, vm.usageOverview.value.sessionCount)
         assertEquals(SessionUsage(), vm.usageOverview.value.usage)
 
@@ -258,8 +280,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun fastModelSavesWithTokensRestoresOnSelectAndClearsOnProviderSwitch() = runTest {
-        val vm = SettingsViewModel(container)
+    fun fastModelSavesWithTokensRestoresOnSelectAndClearsOnProviderSwitch() = runSettingsTest {
+        val vm = createViewModel()
 
         vm.setFastModel("claude-haiku-4-5")
         vm.setApiKey("sk-ant-11112222")
@@ -291,8 +313,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun saveProviderFormCreatesNewTokenWhenEditingIdIsNullAndUpdatesWhenPresent() = runTest {
-        val vm = SettingsViewModel(container)
+    fun saveProviderFormCreatesNewTokenWhenEditingIdIsNullAndUpdatesWhenPresent() = runSettingsTest {
+        val vm = createViewModel()
 
         // Create local OpenAI-compatible provider without an API key
         vm.saveProviderForm(
@@ -326,8 +348,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun setDefaultSessionModeAndLanguagePersistImmediately() = runTest {
-        val vm = SettingsViewModel(container)
+    fun setDefaultSessionModeAndLanguagePersistImmediately() = runSettingsTest {
+        val vm = createViewModel()
         vm.setDefaultSessionMode(SessionDisplayMode.FOCUS)
         vm.setLanguage(AppLanguage.SPANISH)
 
@@ -340,8 +362,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun saveProviderFormPreservesStoredSecretWhenEditingWithBlankKeyAndRejectsInvalidKeylessSwitch() = runTest {
-        val vm = SettingsViewModel(container)
+    fun saveProviderFormPreservesStoredSecretWhenEditingWithBlankKeyAndRejectsInvalidKeylessSwitch() = runSettingsTest {
+        val vm = createViewModel()
         vm.saveProviderForm(
             editingTokenId = null,
             provider = ProviderKind.ANTHROPIC,
@@ -394,8 +416,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun setProbeLimitPersistsImmediatelyAndRemoveLastTokenClearsProvider() = runTest {
-        val vm = SettingsViewModel(container)
+    fun setProbeLimitPersistsImmediatelyAndRemoveLastTokenClearsProvider() = runSettingsTest {
+        val vm = createViewModel()
         vm.setProbeLimit("7")
         val withProbe = container.settings.settings.first { it.probeLimit == 7 }
         assertEquals(7, withProbe.probeLimit)
