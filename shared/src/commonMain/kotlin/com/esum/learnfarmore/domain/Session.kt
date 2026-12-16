@@ -154,7 +154,10 @@ enum class Confidence { GUESS, UNSURE, CONFIDENT }
 data class LearnerAnswer(
     val answer: String,
     val thinking: String = "",
-    val confidence: Confidence,
-    /** Set by the app for graded multiple choice; the teacher reads it in the answer. Null when ungraded. */
+    val confidence: Confidence? = null,
+    /** Set by the app for graded choice/multi-choice; the teacher reads it in the answer. Null when ungraded. */
     val correct: Boolean? = null,
+    val selections: List<String> = emptyList(),
+    val other: String = "",
+    val letTutorPick: Boolean = false,
 )

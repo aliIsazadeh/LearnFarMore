@@ -1,8 +1,11 @@
 package com.esum.learnfarmore.ui.lesson
 
+import com.esum.learnfarmore.agent.AnswerVerdict
 import com.esum.learnfarmore.agent.Question
+import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.agent.QuestionPurpose
 import com.esum.learnfarmore.agent.SessionStatus
+import com.esum.learnfarmore.agent.WrittenGrade
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.ui.session.TranscriptItem
@@ -329,5 +332,68 @@ class FocusDeckTest {
         assertEquals(1, deck.currentIndex)
         assertEquals("t2", deck.currentCard?.key)
         assertNull(deck.pendingReviewCardKey)
+    }
+
+    @Test
+    fun writtenQuestionHoldsDuringCheckingAndForAllVerdictsIncludingCorrect() {
+        val written = Question("w1", "Why does LaunchedEffect restart?", QuestionPurpose.CHECK, emptyList(), kind = QuestionKind.WRITTEN)
+        val ans = LearnerAnswer("When keys change", "", Confidence.CONFIDENT)
+        val correctGrade = WrittenGrade("w1", AnswerVerdict.CORRECT, gotRight = "Exact reason.")
+
+        var deck = FocusDeckState().syncWith(listOf(TranscriptItem.Asked("k1", written, null)))
+        assertFalse(deck.isAwaitingWrittenGrade())
+
+        // Submit written answer -> pendingReviewCardKey set immediately, awaiting grade while teacher runs
+        deck = deck.syncWith(listOf(TranscriptItem.Asked("k1", written, ans, writtenGrade = null)))
+        assertEquals("k1", deck.pendingReviewCardKey)
+        assertTrue(deck.isAwaitingWrittenGrade())
+        val checkingBar = assertIs<FocusBottomBarMode.AnsweredFeedback>(
+            resolveFocusBottomBar(deck, SessionStatus.NeedsTeacher, running = true, error = null, missingKey = false),
+        )
+        assertTrue(checkingBar.checkingWrittenAnswer)
+        assertNull(checkingBar.feedback)
+
+        // Teacher finishes with CORRECT verdict and a follow-up card -> stays on k1 until user taps Next
+        val followUp = TranscriptItem.Teacher("t2", "Moving on.")
+        deck = deck.syncWith(
+            listOf(
+                TranscriptItem.Asked("k1", written, ans, writtenGrade = correctGrade),
+                followUp,
+            ),
+        )
+        assertFalse(deck.isAwaitingWrittenGrade())
+        assertEquals(0, deck.currentIndex)
+        assertEquals("k1", deck.pendingReviewCardKey)
+        assertEquals(
+            FocusBottomBarMode.NextCard,
+            resolveFocusBottomBar(deck, SessionStatus.AwaitingLearner, running = false, error = null, missingKey = false),
+        )
+
+        // User taps Next -> advances cleanly
+        deck = deck.goNext()
+        assertEquals(1, deck.currentIndex)
+        assertNull(deck.pendingReviewCardKey)
+    }
+
+    @Test
+    fun multiChoiceHoldsOnWrongAndPickAdvancesCleanly() {
+        val mc = Question(
+            callId = "mc1",
+            prompt = "Select all.",
+            purpose = QuestionPurpose.CHECK,
+            options = listOf("A", "B", "C", "D"),
+            kind = QuestionKind.MULTI_CHOICE,
+            correctOptions = listOf("A", "B"),
+        )
+        val wrongMc = LearnerAnswer("A", "", Confidence.CONFIDENT, correct = false, selections = listOf("A"))
+        var deck = FocusDeckState().syncWith(listOf(TranscriptItem.Asked("k1", mc, null)))
+        deck = deck.syncWith(listOf(TranscriptItem.Asked("k1", mc, wrongMc)))
+        assertEquals("k1", deck.pendingReviewCardKey)
+
+        val pick = Question("p1", "Pick one", QuestionPurpose.PREFERENCE, listOf("X", "Y"), kind = QuestionKind.PICK)
+        val pickAns = LearnerAnswer("X", selections = listOf("X"))
+        var pickDeck = FocusDeckState().syncWith(listOf(TranscriptItem.Asked("kp1", pick, null)))
+        pickDeck = pickDeck.syncWith(listOf(TranscriptItem.Asked("kp1", pick, pickAns)))
+        assertNull(pickDeck.pendingReviewCardKey)
     }
 }

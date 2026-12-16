@@ -1044,8 +1044,9 @@ private fun PropositionInspector(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text("Q: ${item.question.prompt}", style = MaterialTheme.typography.bodySmall)
+                                    val confSuffix = answer.confidence?.let { " (${it.name.lowercase()})" }.orEmpty()
                                     Text(
-                                        "A: ${answer.answer} (${answer.confidence.name.lowercase()})",
+                                        "A: ${answer.answer}$confSuffix",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )

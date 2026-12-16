@@ -212,9 +212,35 @@ fun shakyPropositionIds(sessions: List<Session>): Set<String> =
         .map { it.propositionId }
         .toSet()
 
-/** Answer choices in the order shown: the model's four, shuffled stably per question, then "I don't know". */
-fun Question.displayOptions(): List<String> =
-    if (options.isEmpty()) emptyList() else options.shuffled(Random(callId.hashCode())) + TeacherTools.DONT_KNOW
+/**
+ * Answer choices in the order shown:
+ * - [QuestionKind.CHOICE] / [QuestionKind.MULTI_CHOICE]: options shuffled stably per question + "I don't know".
+ * - [QuestionKind.PICK] / [QuestionKind.MULTI_PICK]: options in model order, without "I don't know".
+ * - [QuestionKind.WRITTEN]: empty list.
+ */
+fun Question.displayOptions(): List<String> = when (kind) {
+    QuestionKind.CHOICE, QuestionKind.MULTI_CHOICE ->
+        if (options.isEmpty()) emptyList() else options.shuffled(Random(callId.hashCode())) + TeacherTools.DONT_KNOW
+    QuestionKind.PICK, QuestionKind.MULTI_PICK -> options
+    QuestionKind.WRITTEN -> emptyList()
+}
+
+/** Collects accepted [WrittenGrade]s keyed by the target `ask_question` call id. */
+fun Session.writtenGrades(): Map<String, WrittenGrade> {
+    val results = messages.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
+    val grades = LinkedHashMap<String, WrittenGrade>()
+    for (message in messages) {
+        if (message !is LhMessage.Assistant) continue
+        for (call in message.toolCalls) {
+            if (results[call.id]?.isError == true) continue
+            val grade = call.toWrittenGrade() ?: continue
+            if (grade.callId !in grades) {
+                grades[grade.callId] = grade
+            }
+        }
+    }
+    return grades
+}
 
 fun Session.pendingQuestion(): Question? {
     val index = messages.indexOfLast { it is LhMessage.Assistant }
@@ -256,7 +282,7 @@ fun newPracticeSession(id: String, targetIds: List<String>, graph: KnowledgeGrap
 }
 
 fun Session.withAnswer(question: Question, answer: LearnerAnswer, json: Json, now: Long): Session {
-    val graded = answer.copy(correct = question.isCorrect(answer.answer))
+    val graded = answer.copy(correct = question.isCorrect(answer))
     return copy(
         messages = messages + LhMessage.ToolResult(question.callId, json.encodeToString(LearnerAnswer.serializer(), graded)),
         updatedAt = now,

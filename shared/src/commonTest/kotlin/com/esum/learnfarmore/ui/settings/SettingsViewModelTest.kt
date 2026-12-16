@@ -438,4 +438,14 @@ class SettingsViewModelTest {
         assertEquals("", cleared.baseUrl)
         assertEquals(ProviderKind.ANTHROPIC, cleared.provider)
     }
+
+    @Test
+    fun setAllowWrittenQuestionsPersistsAndSurvivesSave() = runSettingsTest {
+        val vm = createViewModel()
+        assertFalse(vm.state.value.allowWrittenQuestions)
+
+        vm.setAllowWrittenQuestions(true)
+        assertTrue(vm.state.first { it.allowWrittenQuestions }.allowWrittenQuestions)
+        assertTrue(container.settings.settings.first { it.allowWrittenQuestions }.allowWrittenQuestions)
+    }
 }

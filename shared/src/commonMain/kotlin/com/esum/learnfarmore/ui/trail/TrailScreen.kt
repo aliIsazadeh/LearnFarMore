@@ -100,11 +100,27 @@ private fun TrailCard(item: TrailItem) {
                     if (answer == null) {
                         Text("Waiting for your answer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
+                        val confSuffix = answer.confidence?.let { " (${it.name.lowercase()})" }.orEmpty()
                         Text(
-                            "You: ${answer.answer} (${answer.confidence.name.lowercase()})",
+                            "You: ${answer.answer}$confSuffix",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        item.writtenGrade?.let { grade ->
+                            val label = when (grade.verdict) {
+                                com.esum.learnfarmore.agent.AnswerVerdict.CORRECT -> "Correct"
+                                com.esum.learnfarmore.agent.AnswerVerdict.PARTIAL -> "Partially right"
+                                com.esum.learnfarmore.agent.AnswerVerdict.INCORRECT -> "Not quite"
+                            }
+                            Text(
+                                text = buildString {
+                                    append(label)
+                                    if (grade.gotRight.isNotBlank()) append(" — ").append(grade.gotRight)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         if (answer.thinking.isNotBlank()) {
                             Text(answer.thinking, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
                         }
@@ -124,4 +140,5 @@ private fun purposeLabel(purpose: QuestionPurpose) = when (purpose) {
     QuestionPurpose.PREDICT -> "Prediction"
     QuestionPurpose.CHECK -> "Check"
     QuestionPurpose.PRACTICE -> "Practice"
+    QuestionPurpose.PREFERENCE -> "Preference"
 }
