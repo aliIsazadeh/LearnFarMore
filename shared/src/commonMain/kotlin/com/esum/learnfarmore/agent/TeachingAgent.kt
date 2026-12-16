@@ -45,6 +45,8 @@ class TeachingAgent(
         onUpdate: suspend (TeachingState) -> Unit,
     ): TeachingState {
         var state = initial
+        var inlineQuestionRetries = 0
+        var transientMessages = emptyList<LhMessage>()
         repeat(maxModelCalls) {
             if (state.session.status() != SessionStatus.NeedsTeacher) return state
             if (!state.session.isPractice() && state.session.lessonStage().stopsTeacher()) return state
@@ -52,7 +54,7 @@ class TeachingAgent(
             val reply = try {
                 client.completeStream(
                     prompt = TeachingPrompt.parts(state.session, state.graph, allowWrittenQuestions = allowWrittenQuestions),
-                    messages = state.session.modelMessages(),
+                    messages = state.session.modelMessages() + transientMessages,
                     tools = TeachingPrompt.toolsFor(state.session),
                     onTextDelta = onStreamDelta,
                 )
@@ -62,6 +64,27 @@ class TeachingAgent(
             if (reply.text.isBlank() && reply.toolCalls.isEmpty()) {
                 throw ModelException("The model returned an empty reply.")
             }
+            if (reply.toolCalls.isEmpty() &&
+                QuestionSanitizer.looksLikeInlineQuestion(reply.text) &&
+                inlineQuestionRetries < MAX_INLINE_QUESTION_RETRIES
+            ) {
+                inlineQuestionRetries++
+                val totalInput = reply.usage?.totalInput
+                state = state.copy(
+                    session = state.session.copy(
+                        lastInputTokens = if (totalInput != null && totalInput > 0) totalInput else state.session.lastInputTokens,
+                        usage = state.session.usage + reply.usage,
+                    ),
+                )
+                transientMessages = transientMessages +
+                    LhMessage.Assistant(reply.text, emptyList()) +
+                    LhMessage.User(
+                        "System reminder (not the learner): You wrote answer choices (A/B/C/D) in plain text without calling ask_question. " +
+                            "Put any brief explanation in your message text, then call ask_question with distinct options (and do not repeat the options in prompt).",
+                    )
+                return@repeat
+            }
+            transientMessages = emptyList()
             state = apply(state, reply).let { next ->
                 val totalInput = reply.usage?.totalInput
                 next.copy(
@@ -150,10 +173,16 @@ class TeachingAgent(
                         results += LhMessage.ToolResult(call.id, "Not shown. Preference questions must use kind pick or multi_pick.", isError = true)
                     question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) && question.purpose == QuestionPurpose.CHECK ->
                         results += LhMessage.ToolResult(call.id, "Not shown. A check question must be gradable; use choice or multi_choice.", isError = true)
+                    question.kind != QuestionKind.WRITTEN && QuestionSanitizer.hasDuplicateOptions(question.options) ->
+                        results += LhMessage.ToolResult(
+                            call.id,
+                            "Not shown. Every option must be distinct — do not repeat the same option text.",
+                            isError = true,
+                        )
                     question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) && question.options.size < 2 ->
                         results += LhMessage.ToolResult(call.id, "Not shown. Pick questions need at least two options.", isError = true)
-                    question.kind == QuestionKind.CHOICE && (question.options.isEmpty() || question.correctOption == null) ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. A multiple-choice question needs correct_option: the exact text of the one correct option, copied from options.", isError = true)
+                    question.kind == QuestionKind.CHOICE && (question.options.size < 2 || question.correctOption == null) ->
+                        results += LhMessage.ToolResult(call.id, "Not shown. A multiple-choice question needs at least two distinct options and correct_option: the exact text of the one correct option, copied from options.", isError = true)
                     question.kind == QuestionKind.MULTI_CHOICE && (question.options.size < 2 || question.correctOptions.size < 2) ->
                         results += LhMessage.ToolResult(call.id, "Not shown. A multi_choice question needs at least two correct_options copied from options.", isError = true)
                     question.purpose == QuestionPurpose.PROBE && maxProbes != null && probes >= maxProbes ->
@@ -297,6 +326,7 @@ class TeachingAgent(
     companion object {
         const val DEFAULT_MAX_STEP_QUESTIONS = 6
         const val MAX_BATCH_QUESTIONS = 3
+        private const val MAX_INLINE_QUESTION_RETRIES = 2
     }
 
     private fun shouldUpdateReview(messages: List<LhMessage>, propositionId: String): Boolean {

@@ -50,7 +50,7 @@ object TeacherTools {
             description = "Show the learner one question and pause until they answer. The answer comes back as the tool result.",
             parameters = objectSchema(
                 required = listOf("prompt", "purpose"),
-                "prompt" to stringSchema("The question, written for the learner."),
+                "prompt" to stringSchema("The question stem only, written for the learner. Never list answer choices or A/B/C/D labels here — put choices only in options."),
                 "purpose" to stringSchema(
                     "probe: find where understanding ends. predict: ask before explaining. check: verify a step landed. " +
                         "practice: exercise a held idea without naming it. preference: ask what area, depth, or direction the learner prefers.",
@@ -64,8 +64,8 @@ object TeacherTools {
                 ),
                 "options" to arraySchema(
                     stringSchema("One answer choice."),
-                    "Answer choices. Required for choice (4), multi_choice (4-6), pick (2-6), and multi_pick (2-8). " +
-                        "Do not include \"I don't know\" or any \"not sure\" choice; the app adds that itself when needed. Omit for written.",
+                    "Distinct, full answer choices with no A)/B)/1. prefixes. Required for choice (4), multi_choice (4-6), pick (2-6), and multi_pick (2-8). " +
+                        "Every option must be unique. Do not include \"I don't know\" or any \"not sure\" choice; the app adds that itself when needed. Omit for written.",
                 ),
                 "correct_option" to stringSchema(
                     "Required for choice: the exact text of the one correct choice, copied from options. " +
@@ -324,14 +324,26 @@ fun Question.isCorrect(answer: com.esum.learnfarmore.domain.LearnerAnswer): Bool
 /** Null when the call isn't a well-formed question. */
 fun ToolCall.toQuestion(): Question? {
     if (name != TeacherTools.ASK_QUESTION) return null
-    val prompt = arguments.string("prompt")?.takeIf { it.isNotBlank() } ?: return null
+    val rawPrompt = arguments.string("prompt")?.takeIf { it.isNotBlank() } ?: return null
     val purpose = QuestionPurpose.entries.firstOrNull { it.wireName == arguments.string("purpose") } ?: QuestionPurpose.CHECK
-    val options = arguments.strings("options").filter { it.isNotBlank() }
+    val rawOptions = arguments.strings("options").map { it.trim() }.filter { it.isNotEmpty() }
+    val sanitizedOptions = QuestionSanitizer.sanitizeOptions(rawOptions)
+    val options = sanitizedOptions.options
+
+    fun matchOption(wanted: String): String? {
+        options.firstOrNull { it.trim().equals(wanted, ignoreCase = true) }?.let { return it }
+        if (sanitizedOptions.strippedPrefixes) {
+            val stripped = QuestionSanitizer.stripOptionPrefix(wanted)
+            return options.firstOrNull { it.trim().equals(stripped, ignoreCase = true) }
+        }
+        return null
+    }
+
     val named = arguments.string("correct_option")?.trim()
-    val correct = named?.let { wanted -> options.firstOrNull { it.trim().equals(wanted, ignoreCase = true) } }
+    val correct = named?.let(::matchOption)
     val namedMulti = arguments.strings("correct_options").map { it.trim() }.filter { it.isNotEmpty() }
     val resolvedMulti = namedMulti
-        .mapNotNull { wanted -> options.firstOrNull { it.trim().equals(wanted, ignoreCase = true) } }
+        .mapNotNull(::matchOption)
         .distinct()
     val explicitKind = arguments.string("kind")?.trim()?.let { wire ->
         QuestionKind.entries.firstOrNull { it.wireName.equals(wire, ignoreCase = true) }
@@ -345,9 +357,10 @@ fun ToolCall.toQuestion(): Question? {
         else -> QuestionKind.WRITTEN
     }
     val explanation = arguments.string("explanation")?.trim()?.takeIf { it.isNotBlank() }
+    val cleanPrompt = QuestionSanitizer.stripDuplicatedOptionsFromPrompt(rawPrompt, options)
     return Question(
         callId = id,
-        prompt = prompt.trim(),
+        prompt = cleanPrompt,
         purpose = purpose,
         options = options,
         correctOption = if (kind == QuestionKind.CHOICE) correct else null,

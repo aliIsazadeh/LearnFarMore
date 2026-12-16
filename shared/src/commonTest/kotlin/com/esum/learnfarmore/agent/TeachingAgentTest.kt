@@ -701,4 +701,137 @@ class TeachingAgentTest {
         assertEquals(SessionPhase.TEACHING, finished.session.phase)
         assertEquals(AnswerVerdict.PARTIAL, finished.session.writtenGrades().getValue("wq1").verdict)
     }
+
+    @Test
+    fun rejectsDuplicateOrSingleOptionQuestions() = runTest {
+        val dupChoice = call("dc1", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Which word has first-syllable stress?")
+            put("purpose", "probe")
+            put("kind", "choice")
+            putJsonArray("options") {
+                add("photograph"); add("photograph"); add("photograph"); add("photograph")
+            }
+            put("correct_option", "photograph")
+        }
+        val dupTurkish = call("dc2", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Dative suffix for ev?")
+            put("purpose", "check")
+            put("kind", "choice")
+            putJsonArray("options") { add("eve"); add("evdi"); add("evde"); add("evdi") }
+            put("correct_option", "eve")
+        }
+        val dupMultiChoice = call("dmc1", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Select two")
+            put("purpose", "check")
+            put("kind", "multi_choice")
+            putJsonArray("options") { add("Alpha"); add("alpha"); add("Beta"); add("Gamma") }
+            putJsonArray("correct_options") { add("Alpha"); add("Beta") }
+        }
+        val dupPick = call("dp1", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Pick one")
+            put("purpose", "preference")
+            put("kind", "pick")
+            putJsonArray("options") { add("Grammar"); add("grammar") }
+        }
+        val dupMultiPick = call("dmp1", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Pick any")
+            put("purpose", "preference")
+            put("kind", "multi_pick")
+            putJsonArray("options") { add("Reading"); add("Writing"); add("reading") }
+        }
+        val singleOptionChoice = call("sc1", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Only one?")
+            put("purpose", "probe")
+            put("kind", "choice")
+            putJsonArray("options") { add("Only") }
+            put("correct_option", "Only")
+        }
+
+        val client = ScriptedClient(
+            ModelReply("", listOf(dupChoice)),
+            ModelReply("", listOf(dupTurkish)),
+            ModelReply("", listOf(dupMultiChoice)),
+            ModelReply("", listOf(dupPick)),
+            ModelReply("", listOf(dupMultiPick)),
+            ModelReply("", listOf(singleOptionChoice)),
+            ModelReply("Good question.", listOf(checkMcq("ok1", "Valid question?", "A"))),
+        )
+        val step = PlanStep("s1", "Step 1")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session.copy(plan = listOf(step)).withStepRunStarted(step, 100L),
+        )
+
+        val result = agent(client).run(inStep) {}
+        val toolResults = result.session.messages.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
+        listOf("dc1", "dc2", "dmc1", "dp1", "dmp1", "sc1").forEach { id ->
+            assertTrue(toolResults.getValue(id).isError, "Expected $id to be rejected")
+        }
+        assertEquals("ok1", assertIs<SessionStatus.AwaitingAnswer>(result.session.status()).question.callId)
+    }
+
+    @Test
+    fun silentlyRetriesWhenModelWritesChoicesInPlainTextWithoutAskQuestion() = runTest {
+        val leakedTurn = """
+            The subject is "list," a singular noun.
+
+            Which sentence is correct?
+            A) The team of players are winning the game.
+            B) The team of players is winning the game.
+
+            A)  B)
+        """.trimIndent()
+        val fixedQuestion = call("q_fixed", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Which sentence is correct?")
+            put("purpose", "check")
+            put("kind", "choice")
+            putJsonArray("options") {
+                add("The team of players are winning the game.")
+                add("The team of players is winning the game.")
+                add("The team of players were winning the game.")
+                add("The team of players be winning the game.")
+            }
+            put("correct_option", "The team of players is winning the game.")
+            put("explanation", "\"Team\" is singular here, so it takes \"is\".")
+        }
+        val client = ScriptedClient(
+            ModelReply(leakedTurn, emptyList(), usage = TokenUsage(input = 100, output = 40)),
+            ModelReply("The subject is \"list,\" a singular noun.", listOf(fixedQuestion), usage = TokenUsage(input = 120, output = 30)),
+        )
+        val step = PlanStep("s1", "Subject-verb agreement")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session.copy(plan = listOf(step)).withStepRunStarted(step, 100L),
+        )
+        val updates = mutableListOf<TeachingState>()
+
+        val result = agent(client).run(inStep) { updates += it }
+
+        assertEquals(2, client.requests.size)
+        assertEquals(1, updates.size)
+        assertTrue(
+            client.requests[1].any { it is LhMessage.User && it.text.contains("ask_question", ignoreCase = true) },
+        )
+        assertTrue(
+            result.session.messages.none { it is LhMessage.Assistant && it.text.contains("A)  B)") },
+        )
+        val pending = assertIs<SessionStatus.AwaitingAnswer>(result.session.status()).question
+        assertEquals("q_fixed", pending.callId)
+        assertEquals(2, result.session.usage.requests)
+        assertEquals(220, result.session.usage.inputTokens)
+    }
+
+    @Test
+    fun fallsBackCleanlyAfterInlineQuestionRetriesAreExhausted() = runTest {
+        val leaked = "Which?\nA) One\nB) Two"
+        val client = ScriptedClient(
+            ModelReply(leaked, emptyList()),
+            ModelReply(leaked, emptyList()),
+            ModelReply(leaked, emptyList()),
+        )
+
+        val result = agent(client).run(teachingStart) {}
+
+        assertEquals(3, client.requests.size)
+        assertEquals(SessionStatus.AwaitingLearner, result.session.status())
+        assertTrue(result.session.messages.last() is LhMessage.Assistant)
+    }
 }
