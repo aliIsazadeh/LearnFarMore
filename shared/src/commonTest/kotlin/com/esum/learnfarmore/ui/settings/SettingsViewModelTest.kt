@@ -438,4 +438,26 @@ class SettingsViewModelTest {
         assertEquals("", cleared.baseUrl)
         assertEquals(ProviderKind.ANTHROPIC, cleared.provider)
     }
+
+    @Test
+    fun appLanguageDefinesTenLanguagesWithRtlAndEnglishNameMetadata() {
+        val entries = AppLanguage.entries
+        assertEquals(10, entries.size)
+
+        val rtlLanguages = setOf(AppLanguage.PERSIAN, AppLanguage.ARABIC)
+        assertTrue(AppLanguage.PERSIAN.isRtl)
+        assertTrue(AppLanguage.ARABIC.isRtl)
+        entries.filterNot { it in rtlLanguages }.forEach { language ->
+            assertFalse(language.isRtl, "Expected ${language.name} not to be RTL")
+        }
+
+        assertEquals("en", AppLanguage.ENGLISH.code)
+        assertEquals("fa", AppLanguage.PERSIAN.code)
+        assertEquals("ko", AppLanguage.KOREAN.code)
+
+        entries.forEach { language ->
+            assertTrue(language.englishName.isNotBlank(), "Expected non-blank englishName for ${language.name}")
+            assertTrue(language.displayName.isNotBlank(), "Expected non-blank displayName for ${language.name}")
+        }
+    }
 }

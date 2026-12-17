@@ -61,11 +61,22 @@ enum class FontSizePreset(val scale: Float) {
 }
 
 @Serializable
-enum class AppLanguage(val code: String, val displayName: String) {
-    ENGLISH("en", "English"),
-    PERSIAN("fa", "فارسی (Persian)"),
-    SPANISH("es", "Español"),
-    FRENCH("fr", "Français"),
+enum class AppLanguage(
+    val code: String,
+    val displayName: String,
+    val englishName: String,
+    val isRtl: Boolean,
+) {
+    ENGLISH("en", "English", "English", false),
+    PERSIAN("fa", "فارسی (Persian)", "Persian", true),
+    ARABIC("ar", "العربية", "Arabic", true),
+    SPANISH("es", "Español", "Spanish", false),
+    FRENCH("fr", "Français", "French", false),
+    GERMAN("de", "Deutsch", "German", false),
+    RUSSIAN("ru", "Русский", "Russian", false),
+    CHINESE("zh", "简体中文", "Chinese (Simplified)", false),
+    JAPANESE("ja", "日本語", "Japanese", false),
+    KOREAN("ko", "한국어", "Korean", false),
 }
 
 @Serializable
