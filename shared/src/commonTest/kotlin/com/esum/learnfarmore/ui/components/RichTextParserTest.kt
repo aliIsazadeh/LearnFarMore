@@ -147,7 +147,7 @@ class RichTextParserTest {
             LearnFarMoreLightColors,
         )
         assertEquals(
-            "Use bold, star italic, word italic, (paren), and val x = a_b * 2.",
+            "Use bold, star italic, word italic, (paren), and \u2066val x = a_b * 2\u2069.",
             rendered.text,
         )
         assertHasStyle(rendered, "bold") { it.fontWeight == FontWeight.Bold }
@@ -179,10 +179,10 @@ class RichTextParserTest {
             "This is **bold with *italic* and `code`** plus ***both***.",
             LearnFarMoreLightColors,
         )
-        assertEquals("This is bold with italic and code plus both.", rendered.text)
+        assertEquals("This is bold with italic and \u2066code\u2069 plus both.", rendered.text)
         assertHasStyle(rendered, "italic") { it.fontStyle == FontStyle.Italic }
         assertHasStyle(rendered, "code") { it.fontFamily == FontFamily.Monospace }
-        assertHasStyle(rendered, "bold with italic and code") { it.fontWeight == FontWeight.Bold }
+        assertHasStyle(rendered, "bold with italic and \u2066code\u2069") { it.fontWeight == FontWeight.Bold }
         assertHasStyle(rendered, "both") {
             it.fontWeight == FontWeight.Bold && it.fontStyle == FontStyle.Italic
         }

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.AppContainer
 import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.displayAnswerOption
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,7 +103,7 @@ private fun TrailCard(item: TrailItem) {
                         Text(strings.trailWaitingForAnswer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Text(
-                            strings.trailYouAnswer(answer.answer, strings.confidenceLabel(answer.confidence)),
+                            strings.trailYouAnswer(displayAnswerOption(answer.answer, strings), strings.confidenceLabel(answer.confidence)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

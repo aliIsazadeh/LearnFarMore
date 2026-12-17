@@ -101,6 +101,7 @@ import com.esum.learnfarmore.ui.accessibility.graphStatsDescription
 import com.esum.learnfarmore.ui.i18n.AppStrings
 import com.esum.learnfarmore.ui.i18n.LocalStrings
 import com.esum.learnfarmore.ui.i18n.StringsEn
+import com.esum.learnfarmore.ui.i18n.displayAnswerOption
 import com.esum.learnfarmore.ui.session.TranscriptItem
 import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.coroutines.Dispatchers
@@ -1054,7 +1055,7 @@ private fun PropositionInspector(
                                 ) {
                                     Text(strings.roadmapQuestionPrefix(item.question.prompt), style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        strings.roadmapAnswerPrefix("${answer.answer} (${strings.confidenceLabel(answer.confidence)})"),
+                                        strings.roadmapAnswerPrefix("${displayAnswerOption(answer.answer, strings)} (${strings.confidenceLabel(answer.confidence)})"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )

@@ -88,7 +88,15 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val editingToken = editingTokenId?.let { id -> state.savedTokens.firstOrNull { it.id == id } }
 
     LaunchedEffect(state.savedCount) {
-        if (state.savedCount > 0) snackbar.showSnackbar(state.statusMessage.ifBlank { strings.settingsSavedMessage })
+        if (state.savedCount > 0) {
+            val message = when (state.statusMessage) {
+                SettingsViewModel.SettingsStatusMessage.TOKEN_ADDED -> strings.settingsTokenAdded
+                SettingsViewModel.SettingsStatusMessage.PROVIDER_ADDED -> strings.settingsProviderAdded
+                SettingsViewModel.SettingsStatusMessage.PROVIDER_UPDATED -> strings.settingsProviderUpdated
+                SettingsViewModel.SettingsStatusMessage.SETTINGS_SAVED, null -> strings.settingsSavedMessage
+            }
+            snackbar.showSnackbar(message)
+        }
     }
 
     Scaffold(
@@ -245,8 +253,11 @@ internal fun tokenDisplayTitle(token: SavedToken, strings: AppStrings = StringsE
 internal fun tokenSubtitle(token: SavedToken, strings: AppStrings = StringsEn): String =
     if (token.label.isNotBlank()) "${providerLabel(token.provider, strings)} • ${token.model}" else token.model
 
+internal fun isolateLtr(value: String): String =
+    if (value.isEmpty()) value else "\u2066$value\u2069"
+
 internal fun tokenDetails(token: SavedToken, strings: AppStrings = StringsEn): String =
-    listOf(token.keyHint.trim(), token.baseUrl.trim())
+    listOf(isolateLtr(token.keyHint.trim()), token.baseUrl.trim())
         .filter { it.isNotEmpty() }
         .joinToString(" • ")
         .ifEmpty { strings.settingsSavedKeyFallback }

@@ -237,6 +237,7 @@ private fun ProviderProfileCard(
                 val modelLine = buildString {
                     append(token.model)
                     if (token.fastModel.isNotBlank()) {
+                        append(" · ")
                         append(strings.providersFastModelPrefix(token.fastModel))
                     }
                 }

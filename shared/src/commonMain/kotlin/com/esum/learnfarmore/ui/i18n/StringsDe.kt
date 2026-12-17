@@ -103,6 +103,9 @@ object StringsDe : AppStrings {
     override val settingsStudyAndSyncTitle = "Lernen & Sync"
     override val settingsHubStudyAndSyncTitle = "Lernen, Lehrkraft & Sync"
     override val settingsSavedMessage = "Einstellungen gespeichert"
+    override val settingsTokenAdded = "Token hinzugefügt"
+    override val settingsProviderAdded = "Anbieter hinzugefügt"
+    override val settingsProviderUpdated = "Anbieter aktualisiert"
     override val settingsAddAction = "+ Hinzufügen"
     override val settingsSavedKeyFallback = "Schlüssel gespeichert"
     override val settingsNoProviderConfigured = "Kein Anbieter konfiguriert · Zum Hinzufügen tippen"
@@ -275,6 +278,7 @@ object StringsDe : AppStrings {
     override val sessionThinkOutLoudOptional = "Laut mitdenken (optional)"
     override val sessionHowSureAreYou = "Wie sicher bist du dir?"
     override val sessionSubmitAnswer = "Antwort absenden"
+    override val dontKnowOption = "Ich weiß es nicht"
     override val sessionSelectOptionToContinue = "Wähle eine Option, um fortzufahren"
     override val sessionThinking = "Denkt nach…"
     override fun sessionAddedToGraph(statement: String) = "Zum Graphen hinzugefügt: $statement"
@@ -361,6 +365,8 @@ object StringsDe : AppStrings {
     override val roadmapPracticeShakyIdeas = "Unsichere Ideen üben"
     override val roadmapResume = "Fortsetzen"
     override val roadmapFinishEarlierFirst = "Schließe zuerst frühere Schritte ab"
+    override val roadmapFindStartingPoint = "Startpunkt finden"
+    override val roadmapGoalTitle = "Ziel"
     override val roadmapZoomOutDesc = "Verkleinern"
     override val roadmapZoomInDesc = "Vergrößern"
     override val roadmapFit = "Anpassen"
@@ -482,9 +488,8 @@ object StringsDe : AppStrings {
     override fun a11yFocusCardOfTotal(position: Int, total: Int) = "Karte $position von $total"
 
     override fun a11yGraphStats(nodes: Int, links: Int): String {
-        val nodeUnit = if (nodes == 1) "Knoten" else "Knoten"
         val linkUnit = if (links == 1) "Verbindung" else "Verbindungen"
-        return "$nodes $nodeUnit, $links $linkUnit"
+        return "$nodes Knoten, $links $linkUnit"
     }
 
     override fun a11yGraphCanvas(propositionCount: Int, planStepCount: Int): String {

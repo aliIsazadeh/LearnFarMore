@@ -238,6 +238,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
         if (ch == '`') {
             val close = text.indexOf('`', startIndex = i + 1)
             if (close in (i + 2) until end) {
+                append('\u2066')
                 withStyle(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
@@ -247,6 +248,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
                 ) {
                     append(text, i + 1, close)
                 }
+                append('\u2069')
                 i = close + 1
                 continue
             }

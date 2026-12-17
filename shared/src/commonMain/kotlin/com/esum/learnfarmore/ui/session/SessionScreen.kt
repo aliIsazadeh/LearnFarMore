@@ -95,6 +95,7 @@ import com.esum.learnfarmore.ui.components.RichText
 import com.esum.learnfarmore.ui.i18n.AppStrings
 import com.esum.learnfarmore.ui.i18n.LocalStrings
 import com.esum.learnfarmore.ui.i18n.StringsEn
+import com.esum.learnfarmore.ui.i18n.displayAnswerOption
 import com.esum.learnfarmore.ui.lesson.AnswerVerdictHapticEffect
 import com.esum.learnfarmore.ui.lesson.CompactDeckPager
 import com.esum.learnfarmore.ui.lesson.DebriefScene
@@ -948,7 +949,7 @@ internal fun AnswerDock(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onAnswerChange(option)
                         },
-                        label = { Text(option) },
+                        label = { Text(displayAnswerOption(option, strings)) },
                     )
                 }
             }

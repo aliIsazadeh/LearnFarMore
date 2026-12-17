@@ -16,8 +16,8 @@ fun roadmapNodeContentDescription(
     totalSteps: Int = 0,
     strings: AppStrings = StringsEn,
 ): String = when {
-    node.isProbe -> strings.a11yRoadmapStart(node.title)
-    node.isGoal -> if (node.title.equals("Goal", ignoreCase = true) || node.title == strings.a11yRoadmapGoal) {
+    node.isProbe -> strings.a11yRoadmapStart(strings.roadmapFindStartingPoint)
+    node.isGoal -> if (node.title.equals("Goal", ignoreCase = true) || node.title == strings.a11yRoadmapGoal || node.title == strings.roadmapGoalTitle) {
         strings.a11yRoadmapGoal
     } else {
         strings.a11yRoadmapGoalWithTitle(node.title)

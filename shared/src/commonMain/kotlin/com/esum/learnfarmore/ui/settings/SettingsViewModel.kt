@@ -41,7 +41,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val activeTokenId: String? = null,
         val hasStoredKey: Boolean = false,
         val savedCount: Int = 0,
-        val statusMessage: String = "",
+        val statusMessage: SettingsStatusMessage? = null,
         val probeLimit: String = "",
         val defaultSessionMode: SessionDisplayMode = SessionDisplayMode.FOCUS,
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -87,6 +87,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _sync = MutableStateFlow(SyncUiState())
     val sync: StateFlow<SyncUiState> = _sync.asStateFlow()
+
+    enum class SettingsStatusMessage {
+        TOKEN_ADDED,
+        PROVIDER_ADDED,
+        PROVIDER_UPDATED,
+        SETTINGS_SAVED,
+    }
 
     data class UsageOverview(
         val usage: SessionUsage = SessionUsage(),
@@ -207,7 +214,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 activate = true,
                 fastModel = current.fastModel,
             )
-            syncPersisted(clearDraft = true, statusMessage = "Token added")
+            syncPersisted(clearDraft = true, statusMessage = SettingsStatusMessage.TOKEN_ADDED)
             refreshStoredKey()
         }
     }
@@ -256,7 +263,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                         activate = true,
                         fastModel = fastModel,
                     )
-                    syncPersisted(clearDraft = true, statusMessage = "Provider added")
+                    syncPersisted(clearDraft = true, statusMessage = SettingsStatusMessage.PROVIDER_ADDED)
                 } else {
                     val updated = container.settings.updateToken(
                         tokenId = editingTokenId,
@@ -268,7 +275,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                         apiKey = trimmedKey.ifBlank { null },
                     )
                     if (updated != null) {
-                        syncPersisted(clearDraft = true, statusMessage = "Provider updated")
+                        syncPersisted(clearDraft = true, statusMessage = SettingsStatusMessage.PROVIDER_UPDATED)
                     }
                 }
                 refreshStoredKey()
@@ -304,7 +311,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 apiKey = current.apiKey.ifBlank { null },
                 tokenLabel = current.tokenLabel,
             )
-            syncPersisted(clearDraft = true, statusMessage = "Settings saved")
+            syncPersisted(clearDraft = true, statusMessage = SettingsStatusMessage.SETTINGS_SAVED)
             refreshStoredKey()
         }
     }
@@ -322,7 +329,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun syncPersisted(clearDraft: Boolean, statusMessage: String?) {
+    private fun syncPersisted(clearDraft: Boolean, statusMessage: SettingsStatusMessage?) {
         val persisted = container.settings.settings.value
         _state.update { current ->
             current.copy(

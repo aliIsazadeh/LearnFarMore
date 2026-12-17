@@ -163,7 +163,7 @@ internal fun ProviderEditorSheet(
                 supportingText = {
                     Text(
                         if (editingToken != null && editingToken.keyHint.isNotBlank()) {
-                            strings.providerEditorCurrentKeyHint(editingToken.keyHint)
+                            strings.providerEditorCurrentKeyHint(isolateLtr(editingToken.keyHint))
                         } else {
                             strings.providerEditorEncryptedHint
                         },

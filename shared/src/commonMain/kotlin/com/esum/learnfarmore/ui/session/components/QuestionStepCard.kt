@@ -63,6 +63,7 @@ import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.ui.components.RichText
 import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.displayAnswerOption
 import com.esum.learnfarmore.ui.session.AnswerFeedbackBanner
 import com.esum.learnfarmore.ui.session.answerFeedback
 import com.esum.learnfarmore.ui.session.confidenceLabel
@@ -298,7 +299,7 @@ fun AnsweredQuestionCard(
                                     }
                                 }
                                 Text(
-                                    text = option,
+                                    text = displayAnswerOption(option, strings),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (isOptionCorrect || isLearnerPick) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (isOptionCorrect || isLearnerPick) colors.onSurface else colors.onSurfaceVariant,
@@ -331,7 +332,7 @@ fun AnsweredQuestionCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = answer.answer,
+                        text = displayAnswerOption(answer.answer, strings),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -682,7 +683,7 @@ internal fun QuestionChoicesColumn(
                 border = if (selected) BorderStroke(1.5.dp, colors.secondary) else null,
             ) {
                 Text(
-                    text = TeacherTools.DONT_KNOW,
+                    text = strings.dontKnowOption,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,

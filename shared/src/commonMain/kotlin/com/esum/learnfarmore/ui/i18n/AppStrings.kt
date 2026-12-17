@@ -4,6 +4,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.esum.learnfarmore.agent.QuestionPurpose
 import com.esum.learnfarmore.agent.RoadmapNodeState
+import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.data.AppLanguage
 import com.esum.learnfarmore.data.FontSizePreset
 import com.esum.learnfarmore.data.NormalAccentColor
@@ -98,6 +99,9 @@ interface AppStrings {
     val settingsStudyAndSyncTitle: String
     val settingsHubStudyAndSyncTitle: String
     val settingsSavedMessage: String
+    val settingsTokenAdded: String
+    val settingsProviderAdded: String
+    val settingsProviderUpdated: String
     val settingsAddAction: String
     val settingsSavedKeyFallback: String
     val settingsNoProviderConfigured: String
@@ -195,6 +199,7 @@ interface AppStrings {
     val sessionThinkOutLoudOptional: String
     val sessionHowSureAreYou: String
     val sessionSubmitAnswer: String
+    val dontKnowOption: String
     val sessionSelectOptionToContinue: String
     val sessionThinking: String
     fun sessionAddedToGraph(statement: String): String
@@ -255,6 +260,8 @@ interface AppStrings {
     val roadmapPracticeShakyIdeas: String
     val roadmapResume: String
     val roadmapFinishEarlierFirst: String
+    val roadmapFindStartingPoint: String
+    val roadmapGoalTitle: String
     val roadmapZoomOutDesc: String
     val roadmapZoomInDesc: String
     val roadmapFit: String
@@ -349,3 +356,6 @@ fun stringsFor(language: AppLanguage): AppStrings = when (language) {
 }
 
 val LocalStrings: ProvidableCompositionLocal<AppStrings> = staticCompositionLocalOf { StringsEn }
+
+internal fun displayAnswerOption(value: String, strings: AppStrings): String =
+    if (value.trim() == TeacherTools.DONT_KNOW) strings.dontKnowOption else value

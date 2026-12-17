@@ -201,7 +201,7 @@ class SettingsViewModelTest {
         )
         assertEquals("OpenRouter", tokenDisplayTitle(labeled))
         assertEquals("OpenAI-compatible • openai/gpt-5", tokenSubtitle(labeled))
-        assertEquals("••••4444 • https://openrouter.ai/api/v1", tokenDetails(labeled))
+        assertEquals("\u2066••••4444\u2069 • https://openrouter.ai/api/v1", tokenDetails(labeled))
 
         val unlabeled = SavedToken(
             id = "2",
@@ -211,7 +211,7 @@ class SettingsViewModelTest {
         )
         assertEquals("Grok", tokenDisplayTitle(unlabeled))
         assertEquals("grok-4.7", tokenSubtitle(unlabeled))
-        assertEquals("••••9999", tokenDetails(unlabeled))
+        assertEquals("\u2066••••9999\u2069", tokenDetails(unlabeled))
     }
 
     @Test
@@ -308,7 +308,7 @@ class SettingsViewModelTest {
 
         vm.setFastModel("  claude-haiku-updated  ")
         vm.save()
-        vm.state.first { it.statusMessage == "Settings saved" }
+        vm.state.first { it.statusMessage == SettingsViewModel.SettingsStatusMessage.SETTINGS_SAVED }
         assertEquals("claude-haiku-updated", container.settings.settings.value.fastModel)
     }
 
