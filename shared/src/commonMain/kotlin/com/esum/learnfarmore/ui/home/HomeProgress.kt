@@ -6,16 +6,13 @@ import com.esum.learnfarmore.agent.toQuestion
 import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.LhMessage
 import com.esum.learnfarmore.domain.Session
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 
 data class HomeProgress(val sessions: Int, val ideas: Int, val checksAnswered: Int) {
-    fun line(): String = listOf(
-        plural(sessions, "session", "sessions"),
-        plural(ideas, "idea", "ideas") + " held",
-        plural(checksAnswered, "check", "checks") + " answered",
-    ).joinToString(" · ")
+    fun line(strings: AppStrings = StringsEn): String =
+        strings.homeProgressLine(sessions, ideas, checksAnswered)
 }
-
-private fun plural(count: Int, one: String, many: String) = "$count ${if (count == 1) one else many}"
 
 internal fun homeProgress(sessions: List<Session>, ideas: Int): HomeProgress =
     HomeProgress(sessions.size, ideas, sessions.sumOf { it.checksAnswered() })
@@ -31,13 +28,13 @@ internal fun Session.checksAnswered(): Int {
         }
 }
 
-internal fun lastActivityLabel(updatedAt: Long, now: Long): String {
+internal fun lastActivityLabel(updatedAt: Long, now: Long, strings: AppStrings = StringsEn): String {
     val minutes = ((now - updatedAt) / 60_000L).coerceAtLeast(0L)
     return when {
-        minutes < 1 -> "Just now"
-        minutes < 60 -> "$minutes min ago"
-        minutes < 60 * 24 -> "${minutes / 60} h ago"
-        else -> "${minutes / (60 * 24)} d ago"
+        minutes < 1 -> strings.lastActivityJustNow
+        minutes < 60 -> strings.lastActivityMinutesAgo(minutes)
+        minutes < 60 * 24 -> strings.lastActivityHoursAgo(minutes / 60)
+        else -> strings.lastActivityDaysAgo(minutes / (60 * 24))
     }
 }
 
@@ -49,8 +46,8 @@ internal const val DAILY_REVIEW_LIMIT = 5
 internal fun dueReviewCount(graph: KnowledgeGraph, now: Long): Int =
     graph.dueForReview(now = now, limit = graph.propositions.size).size
 
-internal fun dueReviewLabel(dueCount: Int): String =
-    if (dueCount == 1) "1 idea due for review" else "$dueCount ideas due for review"
+internal fun dueReviewLabel(dueCount: Int, strings: AppStrings = StringsEn): String =
+    strings.dueReviewLabel(dueCount)
 
 internal fun dueReviewTargetIds(
     graph: KnowledgeGraph,

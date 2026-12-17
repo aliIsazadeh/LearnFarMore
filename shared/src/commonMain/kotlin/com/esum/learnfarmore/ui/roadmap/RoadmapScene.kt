@@ -100,6 +100,7 @@ import com.esum.learnfarmore.domain.StepStatus
 import com.esum.learnfarmore.ui.accessibility.roadmapNodeContentDescription
 import com.esum.learnfarmore.ui.accessibility.roadmapNodeStateDescription
 import com.esum.learnfarmore.ui.accessibility.roadmapProgressDescription
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 import com.esum.learnfarmore.ui.session.TranscriptItem
 import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.coroutines.launch
@@ -121,6 +122,7 @@ fun RoadmapScene(
     onPracticeShaky: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val stage = remember(session) { session.lessonStage() }
     val openRun = remember(session) { session.openStepRun() }
     val currentStep = remember(session) { session.currentStep() }
@@ -161,7 +163,7 @@ fun RoadmapScene(
                         },
                         navigationIcon = {
                             IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                             }
                         },
                         actions = {
@@ -170,7 +172,7 @@ fun RoadmapScene(
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
                                 Text(
-                                    text = "Chat",
+                                    text = strings.roadmapChat,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -181,7 +183,7 @@ fun RoadmapScene(
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
                                 Text(
-                                    text = "Trail",
+                                    text = strings.sessionTrail,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -200,7 +202,7 @@ fun RoadmapScene(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .clearAndSetSemantics {
-                                    contentDescription = roadmapProgressDescription(doneCount, totalCount)
+                                    contentDescription = roadmapProgressDescription(doneCount, totalCount, strings)
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -217,7 +219,7 @@ fun RoadmapScene(
                                 drawStopIndicator = {},
                             )
                             Text(
-                                text = "$doneCount of $totalCount",
+                                text = strings.roadmapDoneOfTotal(doneCount, totalCount),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.onSurfaceVariant,
                             )
@@ -251,7 +253,7 @@ fun RoadmapScene(
                                             contentColor = colors.onPrimary,
                                         ),
                                     ) {
-                                        Text("Practice shaky ideas", style = MaterialTheme.typography.labelLarge)
+                                        Text(strings.roadmapPracticeShakyIdeas, style = MaterialTheme.typography.labelLarge)
                                     }
                                 } else {
                                     Button(
@@ -263,12 +265,12 @@ fun RoadmapScene(
                                             contentColor = colors.onTertiary,
                                         ),
                                     ) {
-                                        Text("Done", style = MaterialTheme.typography.labelLarge)
+                                        Text(strings.done, style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
                             currentStep != null -> {
-                                val label = if (openRun?.stepId == currentStep.id) "Resume" else "Continue"
+                                val label = if (openRun?.stepId == currentStep.id) strings.roadmapResume else strings.continueLabel
                                 Button(
                                     onClick = { onContinueStep(currentStep) },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -412,7 +414,7 @@ fun RoadmapScene(
                                     node.state == RoadmapNodeState.LOCKED -> {
                                         scope.launch {
                                             snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar("Finish earlier steps first")
+                                            snackbarHostState.showSnackbar(strings.roadmapFinishEarlierFirst)
                                         }
                                     }
                                     else -> {
@@ -460,7 +462,7 @@ fun RoadmapScene(
                             Text(
                                 text = "−",
                                 style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom out" },
+                                modifier = Modifier.clearAndSetSemantics { contentDescription = strings.roadmapZoomOutDesc },
                             )
                         }
                         TextButton(
@@ -474,13 +476,13 @@ fun RoadmapScene(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = if (isFitted) "1:1" else "Fit",
+                                text = if (isFitted) strings.roadmapOneToOne else strings.roadmapFit,
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.clearAndSetSemantics {
                                     contentDescription = if (isFitted) {
-                                        "Reset zoom to 100 percent"
+                                        strings.roadmapResetZoomDesc
                                     } else {
-                                        "Fit roadmap to screen"
+                                        strings.roadmapFitToScreenDesc
                                     }
                                 },
                             )
@@ -505,7 +507,7 @@ fun RoadmapScene(
                             Text(
                                 text = "+",
                                 style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom in" },
+                                modifier = Modifier.clearAndSetSemantics { contentDescription = strings.roadmapZoomInDesc },
                             )
                         }
                     }
@@ -541,8 +543,9 @@ fun RoadmapScene(
                     modifier = Modifier.semantics { heading() },
                 )
                 if (step.status == StepStatus.DONE && latestRun != null) {
-                    val masteryText = mastery?.let { "${(it * 100f).roundToInt()}% mastery" } ?: "Completed"
-                    val attemptsText = if (latestRun.attempt > 1) " · Attempt ${latestRun.attempt}" else ""
+                    val masteryText = mastery?.let { strings.roadmapMasteryPercent((it * 100f).roundToInt()) }
+                        ?: strings.roadmapNodeStateLabel(RoadmapNodeState.DONE)
+                    val attemptsText = if (latestRun.attempt > 1) " · ${strings.debriefAttempt(latestRun.attempt)}" else ""
                     Text(
                         text = "$masteryText$attemptsText",
                         style = MaterialTheme.typography.labelLarge,
@@ -575,14 +578,17 @@ fun RoadmapScene(
                                             color = colors.onBackground,
                                         )
                                         is TranscriptItem.Learner -> Text(
-                                            text = "You: ${item.text}",
+                                            text = strings.roadmapYouPrefix(item.text),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.primary,
                                         )
                                         is TranscriptItem.Asked -> Text(
                                             text = buildString {
-                                                append("Q: ${item.question.prompt}")
-                                                item.answer?.let { append("\nA: ${it.answer}") }
+                                                append(strings.roadmapQuestionPrefix(item.question.prompt))
+                                                item.answer?.let {
+                                                    append("\n")
+                                                    append(strings.roadmapAnswerPrefix(it.answer))
+                                                }
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant,
@@ -602,7 +608,7 @@ fun RoadmapScene(
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(50),
                         ) {
-                            Text(if (reviewExpanded) "Hide review" else "Review")
+                            Text(if (reviewExpanded) strings.roadmapHideReview else strings.roadmapReview)
                         }
                         Button(
                             onClick = {
@@ -612,13 +618,13 @@ fun RoadmapScene(
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(50),
                         ) {
-                            Text("Retry step")
+                            Text(strings.debriefRetryStep)
                         }
                     }
                 } else {
                     if (isResume) {
                         Text(
-                            text = "In progress · Attempt ${openRun.attempt}",
+                            text = strings.roadmapInProgressAttempt(openRun.attempt),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -631,7 +637,7 @@ fun RoadmapScene(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                         shape = RoundedCornerShape(50),
                     ) {
-                        Text(if (isResume) "Resume" else "Continue")
+                        Text(if (isResume) strings.roadmapResume else strings.continueLabel)
                     }
                 }
             }
@@ -652,10 +658,11 @@ private fun RoadmapStepBubble(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val nodeSize = if (node.state == RoadmapNodeState.CURRENT) 62.dp else 54.dp
     val isInteractive = !node.isProbe && !node.isGoal
-    val nodeContentDesc = roadmapNodeContentDescription(node, stepNumber, totalSteps)
-    val nodeStateDesc = roadmapNodeStateDescription(node)
+    val nodeContentDesc = roadmapNodeContentDescription(node, stepNumber, totalSteps, strings)
+    val nodeStateDesc = roadmapNodeStateDescription(node, strings)
 
     val pulse = if (node.state == RoadmapNodeState.CURRENT) {
         val transition = rememberInfiniteTransition(label = "CurrentNodePulse")

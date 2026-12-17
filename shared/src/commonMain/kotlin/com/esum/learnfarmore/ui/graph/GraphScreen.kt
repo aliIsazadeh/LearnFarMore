@@ -98,6 +98,9 @@ import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.StepStatus
 import com.esum.learnfarmore.ui.accessibility.graphCanvasDescription
 import com.esum.learnfarmore.ui.accessibility.graphStatsDescription
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 import com.esum.learnfarmore.ui.session.TranscriptItem
 import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +114,7 @@ import kotlin.math.sin
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (String) -> Unit) {
+    val strings = LocalStrings.current
     val fullGraph by container.graph.graph.collectAsState()
     val sessions by container.sessions.sessions.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -137,7 +141,7 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                 ),
                 title = {
                     Text(
-                        text = "Knowledge Graph",
+                        text = strings.graphTitle,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -146,7 +150,7 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 actions = {
@@ -159,7 +163,7 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Reset view",
+                                contentDescription = strings.graphResetViewDesc,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -238,13 +242,13 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Text(
-                                text = "$totalNodes nodes • $totalLinks links",
+                                text = strings.graphStats(totalNodes, totalLinks),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                                     .clearAndSetSemantics {
-                                        contentDescription = graphStatsDescription(totalNodes, totalLinks)
+                                        contentDescription = graphStatsDescription(totalNodes, totalLinks, strings)
                                     },
                             )
                         }
@@ -272,7 +276,7 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                                     Text(
                                         text = "−",
                                         style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom out" },
+                                        modifier = Modifier.clearAndSetSemantics { contentDescription = strings.roadmapZoomOutDesc },
                                     )
                                 }
                                 TextButton(
@@ -283,10 +287,10 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        text = "Fit",
+                                        text = strings.roadmapFit,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.clearAndSetSemantics {
-                                            contentDescription = "Reset zoom and center graph"
+                                            contentDescription = strings.graphResetZoomCenterDesc
                                         },
                                     )
                                 }
@@ -302,7 +306,7 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
                                     Text(
                                         text = "+",
                                         style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom in" },
+                                        modifier = Modifier.clearAndSetSemantics { contentDescription = strings.roadmapZoomInDesc },
                                     )
                                 }
                             }
@@ -335,6 +339,7 @@ fun GraphScreen(container: AppContainer, onBack: () -> Unit, onOpenSession: (Str
 
 @Composable
 private fun GraphEmptyState(modifier: Modifier = Modifier) {
+    val strings = LocalStrings.current
     Box(modifier = modifier.padding(24.dp), contentAlignment = Alignment.Center) {
         Card(
             shape = MaterialTheme.shapes.medium,
@@ -345,9 +350,9 @@ private fun GraphEmptyState(modifier: Modifier = Modifier) {
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("No ideas yet", style = MaterialTheme.typography.titleMedium)
+                Text(strings.graphEmptyTitle, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Ideas you come to hold in your sessions appear here, linked to the ideas they follow from.",
+                    strings.graphEmptyBody,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -362,6 +367,7 @@ private fun GraphModeSwitcher(
     onSelectTab: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Surface(
         color = colors.surface,
         modifier = Modifier.fillMaxWidth(),
@@ -373,7 +379,7 @@ private fun GraphModeSwitcher(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val options = listOf("Map", "List")
+                val options = listOf(strings.graphTabMap, strings.graphTabList)
                 Row(
                     modifier = Modifier
                         .widthIn(min = 220.dp, max = 260.dp)
@@ -420,6 +426,7 @@ private fun GraphModeSwitcher(
 @Composable
 private fun FloatingLegendPill(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
@@ -431,15 +438,15 @@ private fun FloatingLegendPill(modifier: Modifier = Modifier) {
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 10.dp, vertical = 5.dp)
                 .clearAndSetSemantics {
-                    contentDescription = "Legend: Held ideas, Shaky ideas, Done steps, Active steps"
+                    contentDescription = strings.graphLegendDesc
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LegendItem(label = "Held", color = colors.secondary, isCircle = true)
-            LegendItem(label = "Shaky", color = colors.error, isCircle = true)
-            LegendItem(label = "Done", color = colors.tertiary, isCircle = false)
-            LegendItem(label = "Active", color = colors.primary, isCircle = false)
+            LegendItem(label = strings.graphLegendHeld, color = colors.secondary, isCircle = true)
+            LegendItem(label = strings.graphLegendShaky, color = colors.error, isCircle = true)
+            LegendItem(label = strings.graphLegendDone, color = colors.tertiary, isCircle = false)
+            LegendItem(label = strings.graphLegendActive, color = colors.primary, isCircle = false)
         }
     }
 }
@@ -501,6 +508,7 @@ private fun GraphCanvas(
     val currentOnOpenSession by rememberUpdatedState(onOpenSession)
     val textMeasurer = rememberTextMeasurer()
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.onSurface)
     val density = LocalDensity.current
     val nodeRadius = with(density) { 9.dp.toPx() }
@@ -516,8 +524,8 @@ private fun GraphCanvas(
     val selectedPillStroke = with(density) { 1.dp.toPx() }
     val normalPillStroke = with(density) { 0.5.dp.toPx() }
 
-    val canvasDescription = remember(graph.propositions.size, plan.size) {
-        graphCanvasDescription(graph.propositions.size, plan.size)
+    val canvasDescription = remember(graph.propositions.size, plan.size, strings) {
+        graphCanvasDescription(graph.propositions.size, plan.size, strings)
     }
 
     Canvas(
@@ -791,6 +799,7 @@ private fun PropositionInspector(
     onOpenSession: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val proposition = selectedId?.let(graph::byId)
 
     Surface(
@@ -824,7 +833,7 @@ private fun PropositionInspector(
 
             if (proposition == null) {
                 Text(
-                    text = "$shownCount ideas · Tap any node to inspect its premises and evidence, or pinch to zoom.",
+                    text = strings.graphInspectorEmpty(shownCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -858,7 +867,7 @@ private fun PropositionInspector(
                                 )
                             }
                             Text(
-                                text = if (isShaky) "SHAKY · NEEDS PRACTICE" else "HELD PROPOSITION",
+                                text = if (isShaky) strings.graphShakyNeedsPractice else strings.graphHeldProposition,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isShaky) colors.error else colors.tertiary,
                             )
@@ -899,12 +908,12 @@ private fun PropositionInspector(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Linked Premises & Foundations",
+                                text = strings.graphLinkedPremises,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.primary,
                             )
                             Text(
-                                text = "${premises.size} ${if (premises.size == 1) "prior" else "priors"}",
+                                text = strings.graphPriorsCount(premises.size),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -916,7 +925,7 @@ private fun PropositionInspector(
                                 border = BorderStroke(1.dp, colors.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(role = Role.Button, onClickLabel = "Inspect premise") {
+                                    .clickable(role = Role.Button, onClickLabel = strings.graphInspectPremiseLabel) {
                                         onSelect(idea.id)
                                     },
                             ) {
@@ -954,7 +963,7 @@ private fun PropositionInspector(
                 if (conclusions.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Leads to ${conclusions.size} derived ${if (conclusions.size == 1) "conclusion" else "conclusions"}",
+                            text = strings.graphLeadsToConclusions(conclusions.size),
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.primary,
                             modifier = Modifier.semantics { heading() },
@@ -966,7 +975,7 @@ private fun PropositionInspector(
                                 border = BorderStroke(1.dp, colors.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(role = Role.Button, onClickLabel = "Inspect conclusion") {
+                                    .clickable(role = Role.Button, onClickLabel = strings.graphInspectConclusionLabel) {
                                         onSelect(idea.id)
                                     },
                             ) {
@@ -998,7 +1007,7 @@ private fun PropositionInspector(
                 if (chain.size > 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Reasoning chain",
+                            text = strings.graphReasoningChain,
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.primary,
                             modifier = Modifier.semantics { heading() },
@@ -1010,7 +1019,7 @@ private fun PropositionInspector(
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(role = Role.Button, onClickLabel = "Inspect idea") {
+                                    .clickable(role = Role.Button, onClickLabel = strings.graphInspectIdeaLabel) {
                                         onSelect(step.id)
                                     }
                                     .padding(vertical = 2.dp),
@@ -1030,7 +1039,7 @@ private fun PropositionInspector(
                     if (exchanges.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Why we think you hold this",
+                                text = strings.graphWhyWeThinkYouHoldThis,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.primary,
                                 modifier = Modifier.semantics { heading() },
@@ -1043,9 +1052,9 @@ private fun PropositionInspector(
                                         .semantics(mergeDescendants = true) {},
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text("Q: ${item.question.prompt}", style = MaterialTheme.typography.bodySmall)
+                                    Text(strings.roadmapQuestionPrefix(item.question.prompt), style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        "A: ${answer.answer} (${answer.confidence.name.lowercase()})",
+                                        strings.roadmapAnswerPrefix("${answer.answer} (${strings.confidenceLabel(answer.confidence)})"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -1075,7 +1084,7 @@ private fun PropositionInspector(
                         ),
                     ) {
                         Text(
-                            text = "Open related session",
+                            text = strings.graphOpenRelatedSession,
                             style = MaterialTheme.typography.labelLarge,
                         )
                         Spacer(Modifier.width(6.dp))
@@ -1099,6 +1108,7 @@ private fun GraphFilters(
     onSession: (String?) -> Unit,
     onFoundations: (Boolean) -> Unit,
 ) {
+    val strings = LocalStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1109,13 +1119,13 @@ private fun GraphFilters(
         FilterChip(
             selected = foundationsOnly,
             onClick = { onFoundations(!foundationsOnly) },
-            label = { Text("Foundations only") },
+            label = { Text(strings.graphFoundationsOnly) },
         )
         if (sessions.size > 1) {
             FilterChip(
                 selected = sessionFilter == null,
                 onClick = { onSession(null) },
-                label = { Text("All sessions") },
+                label = { Text(strings.graphAllSessions) },
             )
             sessions.forEach { session ->
                 FilterChip(
@@ -1130,6 +1140,7 @@ private fun GraphFilters(
 
 @Composable
 private fun PropositionList(graph: KnowledgeGraph, modifier: Modifier, onSelect: (String) -> Unit) {
+    val strings = LocalStrings.current
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(16.dp),
@@ -1139,7 +1150,7 @@ private fun PropositionList(graph: KnowledgeGraph, modifier: Modifier, onSelect:
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = "Inspect idea") {
+                    .clickable(role = Role.Button, onClickLabel = strings.graphInspectIdeaLabel) {
                         onSelect(proposition.id)
                     },
                 shape = RoundedCornerShape(16.dp),
@@ -1162,7 +1173,7 @@ private fun PropositionList(graph: KnowledgeGraph, modifier: Modifier, onSelect:
                         color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
                         Text(
-                            text = premiseRelationLabel(proposition.premiseIds.size),
+                            text = premiseRelationLabel(proposition.premiseIds.size, strings),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1174,11 +1185,8 @@ private fun PropositionList(graph: KnowledgeGraph, modifier: Modifier, onSelect:
     }
 }
 
-internal fun premiseRelationLabel(premiseCount: Int): String = when (premiseCount) {
-    0 -> "Foundation"
-    1 -> "Follows from 1 idea"
-    else -> "Follows from $premiseCount ideas"
-}
+internal fun premiseRelationLabel(premiseCount: Int, strings: AppStrings = StringsEn): String =
+    strings.graphFollowsFromIdeas(premiseCount)
 
 internal fun propositionLinks(
     graph: KnowledgeGraph,

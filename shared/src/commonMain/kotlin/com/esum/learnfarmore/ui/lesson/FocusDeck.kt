@@ -2,6 +2,8 @@ package com.esum.learnfarmore.ui.lesson
 
 import com.esum.learnfarmore.agent.Question
 import com.esum.learnfarmore.agent.SessionStatus
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 import com.esum.learnfarmore.ui.session.AnswerFeedback
 import com.esum.learnfarmore.ui.session.TranscriptItem
 import com.esum.learnfarmore.ui.session.answerFeedback
@@ -20,7 +22,10 @@ data class FocusCard(
  * Graph bookkeeping items ([TranscriptItem.Recorded]) attach as chips on their adjacent card
  * instead of consuming an entire screen on their own.
  */
-fun buildFocusCards(items: List<TranscriptItem>): List<FocusCard> {
+fun buildFocusCards(
+    items: List<TranscriptItem>,
+    strings: AppStrings = StringsEn,
+): List<FocusCard> {
     if (items.isEmpty()) return emptyList()
     val cards = mutableListOf<FocusCard>()
     val pendingRecorded = mutableListOf<String>()
@@ -62,7 +67,7 @@ fun buildFocusCards(items: List<TranscriptItem>): List<FocusCard> {
             is TranscriptItem.Asked -> {
                 val prevFeedback = if (item.answer == null) {
                     lastAnsweredInBatch?.let { prev ->
-                        prev.answer?.let { answerFeedback(prev.question, it) }
+                        prev.answer?.let { answerFeedback(prev.question, it, strings) }
                     }
                 } else {
                     null
@@ -107,8 +112,11 @@ data class FocusDeckState(
     val counterLabel: String get() = if (cards.isEmpty()) "0 / 0" else "${currentIndex + 1} / ${cards.size}"
 }
 
-fun FocusDeckState.syncWith(items: List<TranscriptItem>): FocusDeckState {
-    val newCards = buildFocusCards(items)
+fun FocusDeckState.syncWith(
+    items: List<TranscriptItem>,
+    strings: AppStrings = StringsEn,
+): FocusDeckState {
+    val newCards = buildFocusCards(items, strings)
     if (newCards.isEmpty()) return FocusDeckState()
     val firstUnanswered = newCards.indexOfFirst { it.item is TranscriptItem.Asked && it.item.answer == null }
     val shouldAdvanceToLatest = cards.isEmpty() || newCards.size > lastSeenCount
@@ -195,6 +203,7 @@ fun resolveFocusBottomBar(
     running: Boolean,
     error: String?,
     missingKey: Boolean,
+    strings: AppStrings = StringsEn,
 ): FocusBottomBarMode {
     if (!deck.isOnLatest) {
         return FocusBottomBarMode.NextCard
@@ -205,7 +214,7 @@ fun resolveFocusBottomBar(
     val cardItem = deck.currentCard?.item
     if (cardItem is TranscriptItem.Asked && cardItem.answer != null && running) {
         return FocusBottomBarMode.AnsweredFeedback(
-            feedback = answerFeedback(cardItem.question, cardItem.answer),
+            feedback = answerFeedback(cardItem.question, cardItem.answer, strings),
             waitingForTeacher = true,
         )
     }

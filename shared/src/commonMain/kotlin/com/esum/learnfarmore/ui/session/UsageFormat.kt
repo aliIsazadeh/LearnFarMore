@@ -1,6 +1,8 @@
 package com.esum.learnfarmore.ui.session
 
 import com.esum.learnfarmore.domain.SessionUsage
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 import kotlin.math.roundToInt
 
 fun formatTokenCount(count: Long): String {
@@ -18,22 +20,22 @@ fun formatTokenCount(count: Long): String {
     return if (frac == 0L) "${whole}M" else "$whole.${frac}M"
 }
 
-fun formatRequestCount(requests: Int): String =
-    "$requests ${if (requests == 1) "request" else "requests"}"
+fun formatRequestCount(requests: Int, strings: AppStrings = StringsEn): String =
+    strings.formatRequestCount(requests)
 
 /**
  * Compact token line such as `12.4k in · 1.8k out · 74% cached`.
  * Input displays total input tokens (uncached + cache read + cache write) so the volume matches
  * the cache-hit percentage. Returns null when no token counts were reported (`totalTokens == 0`).
  */
-fun formatTokenSummary(usage: SessionUsage): String? {
+fun formatTokenSummary(usage: SessionUsage, strings: AppStrings = StringsEn): String? {
     if (usage.totalTokens <= 0L) return null
     val totalIn = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens
     val parts = buildList {
-        add("${formatTokenCount(totalIn)} in")
-        add("${formatTokenCount(usage.outputTokens)} out")
+        add(strings.formatTokensIn(formatTokenCount(totalIn)))
+        add(strings.formatTokensOut(formatTokenCount(usage.outputTokens)))
         usage.cacheHitRatio?.let { ratio ->
-            add("${(ratio * 100f).roundToInt()}% cached")
+            add(strings.formatTokensCached((ratio * 100f).roundToInt()))
         }
     }
     return parts.joinToString(" · ")
@@ -43,10 +45,10 @@ fun formatTokenSummary(usage: SessionUsage): String? {
  * Single-line session usage summary combining token counts (when reported) and request count.
  * Returns null when no requests or tokens have been recorded.
  */
-fun formatSessionUsage(usage: SessionUsage): String? {
+fun formatSessionUsage(usage: SessionUsage, strings: AppStrings = StringsEn): String? {
     if (usage.requests <= 0 && usage.totalTokens <= 0L) return null
-    val tokens = formatTokenSummary(usage)
-    val reqs = if (usage.requests > 0) formatRequestCount(usage.requests) else null
+    val tokens = formatTokenSummary(usage, strings)
+    val reqs = if (usage.requests > 0) formatRequestCount(usage.requests, strings) else null
     return listOfNotNull(tokens, reqs).joinToString(" · ").ifEmpty { null }
 }
 

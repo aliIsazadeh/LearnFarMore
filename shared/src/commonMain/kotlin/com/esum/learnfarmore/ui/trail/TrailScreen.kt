@@ -29,12 +29,12 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.AppContainer
-import com.esum.learnfarmore.agent.QuestionPurpose
-import com.esum.learnfarmore.domain.StepStatus
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrailScreen(sessionId: String, container: AppContainer, onBack: () -> Unit) {
+    val strings = LocalStrings.current
     val sessions by container.sessions.sessions.collectAsState()
     val session = sessions.firstOrNull { it.id == sessionId }
     val items = remember(session?.messages) { session?.trail(container.json).orEmpty() }
@@ -44,14 +44,14 @@ fun TrailScreen(sessionId: String, container: AppContainer, onBack: () -> Unit) 
             TopAppBar(
                 title = {
                     Text(
-                        text = "What the teacher thinks",
+                        text = strings.trailTitle,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
                 },
             )
         },
@@ -59,7 +59,7 @@ fun TrailScreen(sessionId: String, container: AppContainer, onBack: () -> Unit) 
         if (items.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(padding).padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "Notes on what the teacher believes about you, plan changes, and your answers appear here as the session goes on.",
+                    strings.trailEmpty,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -78,30 +78,31 @@ fun TrailScreen(sessionId: String, container: AppContainer, onBack: () -> Unit) 
 
 @Composable
 private fun TrailCard(item: TrailItem) {
+    val strings = LocalStrings.current
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (item) {
                 is TrailItem.Note -> {
-                    Label("Teacher's note")
+                    Label(strings.trailTeachersNote)
                     Text(item.text, style = MaterialTheme.typography.bodyMedium)
                 }
                 is TrailItem.PlanSet -> {
-                    Label("Plan set")
+                    Label(strings.trailPlanSet)
                     item.titles.forEachIndexed { index, title -> Text("${index + 1}. $title", style = MaterialTheme.typography.bodyMedium) }
                 }
                 is TrailItem.StepChange -> {
-                    Label(if (item.status == StepStatus.DONE) "Step done" else "Step ${item.status.name.lowercase()}")
+                    Label(strings.trailStepStatus(item.status))
                     Text(item.title, style = MaterialTheme.typography.bodyMedium)
                 }
                 is TrailItem.Exchange -> {
-                    Label(purposeLabel(item.purpose))
+                    Label(strings.trailPurposeLabel(item.purpose))
                     Text(item.prompt, style = MaterialTheme.typography.bodyMedium)
                     val answer = item.answer
                     if (answer == null) {
-                        Text("Waiting for your answer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(strings.trailWaitingForAnswer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Text(
-                            "You: ${answer.answer} (${answer.confidence.name.lowercase()})",
+                            strings.trailYouAnswer(answer.answer, strings.confidenceLabel(answer.confidence)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -118,10 +119,3 @@ private fun TrailCard(item: TrailItem) {
 @Composable
 private fun Label(text: String) =
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-
-private fun purposeLabel(purpose: QuestionPurpose) = when (purpose) {
-    QuestionPurpose.PROBE -> "Starting point"
-    QuestionPurpose.PREDICT -> "Prediction"
-    QuestionPurpose.CHECK -> "Check"
-    QuestionPurpose.PRACTICE -> "Practice"
-}

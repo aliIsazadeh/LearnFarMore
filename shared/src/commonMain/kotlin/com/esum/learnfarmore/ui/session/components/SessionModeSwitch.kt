@@ -33,11 +33,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.data.SessionDisplayMode
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 
-private val sessionModeOptions = listOf(
-    SessionDisplayMode.FOCUS to "Focus",
-    SessionDisplayMode.CARDS to "Cards",
-    SessionDisplayMode.CHAT to "Chat",
+private val sessionModes = listOf(
+    SessionDisplayMode.FOCUS,
+    SessionDisplayMode.CARDS,
+    SessionDisplayMode.CHAT,
 )
 
 @Composable
@@ -47,9 +48,10 @@ fun SessionModeDropdown(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     var expanded by remember { mutableStateOf(false) }
-    val currentLabel = sessionModeOptions.firstOrNull { it.first == currentMode }?.second ?: "Focus"
+    val currentLabel = strings.sessionModeLabel(currentMode)
 
     Box(modifier = modifier) {
         Surface(
@@ -73,7 +75,7 @@ fun SessionModeDropdown(
                 )
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = "Switch view mode",
+                    contentDescription = strings.sessionSwitchViewModeDesc,
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
@@ -83,7 +85,8 @@ fun SessionModeDropdown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            sessionModeOptions.forEach { (mode, label) ->
+            sessionModes.forEach { mode ->
+                val label = strings.sessionModeLabel(mode)
                 val selected = currentMode == mode
                 DropdownMenuItem(
                     text = {
@@ -125,11 +128,13 @@ fun SessionModeSwitch(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     SingleChoiceSegmentedButtonRow(
         modifier = modifier.widthIn(min = 216.dp, max = 300.dp),
     ) {
-        sessionModeOptions.forEachIndexed { index, (mode, label) ->
+        sessionModes.forEachIndexed { index, mode ->
+            val label = strings.sessionModeLabel(mode)
             val selected = currentMode == mode
             SegmentedButton(
                 selected = selected,
@@ -141,7 +146,7 @@ fun SessionModeSwitch(
                 },
                 shape = SegmentedButtonDefaults.itemShape(
                     index = index,
-                    count = sessionModeOptions.size,
+                    count = sessionModes.size,
                 ),
                 colors = SegmentedButtonDefaults.colors(
                     activeContainerColor = colors.primaryContainer,

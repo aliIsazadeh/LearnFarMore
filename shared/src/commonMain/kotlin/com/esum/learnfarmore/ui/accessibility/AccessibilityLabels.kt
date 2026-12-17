@@ -1,8 +1,9 @@
 package com.esum.learnfarmore.ui.accessibility
 
 import com.esum.learnfarmore.agent.RoadmapNode
-import com.esum.learnfarmore.agent.RoadmapNodeState
 import com.esum.learnfarmore.domain.Knowledge
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 import kotlin.math.roundToInt
 
 /**
@@ -13,38 +14,40 @@ fun roadmapNodeContentDescription(
     node: RoadmapNode,
     stepNumber: Int? = null,
     totalSteps: Int = 0,
+    strings: AppStrings = StringsEn,
 ): String = when {
-    node.isProbe -> "Start: ${node.title}"
-    node.isGoal -> if (node.title.equals("Goal", ignoreCase = true)) {
-        "Goal"
+    node.isProbe -> strings.a11yRoadmapStart(node.title)
+    node.isGoal -> if (node.title.equals("Goal", ignoreCase = true) || node.title == strings.a11yRoadmapGoal) {
+        strings.a11yRoadmapGoal
     } else {
-        "Goal: ${node.title}"
+        strings.a11yRoadmapGoalWithTitle(node.title)
     }
-    stepNumber != null && totalSteps > 0 -> "Step $stepNumber of $totalSteps: ${node.title}"
-    else -> "Step: ${node.title}"
+    stepNumber != null && totalSteps > 0 -> strings.a11yRoadmapStepWithNumber(stepNumber, totalSteps, node.title)
+    else -> strings.a11yRoadmapStep(node.title)
 }
 
-fun roadmapNodeStateDescription(node: RoadmapNode): String {
-    val stateLabel = when (node.state) {
-        RoadmapNodeState.DONE -> "Completed"
-        RoadmapNodeState.CURRENT -> "Current"
-        RoadmapNodeState.OPEN -> "Open"
-        RoadmapNodeState.LOCKED -> "Locked"
-    }
+fun roadmapNodeStateDescription(
+    node: RoadmapNode,
+    strings: AppStrings = StringsEn,
+): String {
+    val stateLabel = strings.roadmapNodeStateLabel(node.state)
     val mastery = node.mastery
     return if (mastery != null && !node.isProbe && !node.isGoal) {
         val percent = (mastery.coerceIn(0f, 1f) * 100f).roundToInt()
-        "$stateLabel, $percent% mastery"
+        strings.a11yRoadmapNodeStateWithMastery(stateLabel, percent)
     } else {
         stateLabel
     }
 }
 
-fun roadmapProgressDescription(doneCount: Int, totalCount: Int): String {
+fun roadmapProgressDescription(
+    doneCount: Int,
+    totalCount: Int,
+    strings: AppStrings = StringsEn,
+): String {
     val safeDone = doneCount.coerceAtLeast(0)
     val safeTotal = totalCount.coerceAtLeast(0)
-    val unit = if (safeTotal == 1) "step" else "steps"
-    return "$safeDone of $safeTotal $unit completed"
+    return strings.a11yRoadmapProgress(safeDone, safeTotal)
 }
 
 fun streakDotsDescription(
@@ -52,25 +55,17 @@ fun streakDotsDescription(
     gradedCount: Int,
     answeredCount: Int = gradedCount,
     totalChecks: Int = answeredCount,
+    strings: AppStrings = StringsEn,
 ): String {
     val safeCorrect = correctCount.coerceAtLeast(0)
     val safeGraded = gradedCount.coerceAtLeast(0)
     val safeAnswered = answeredCount.coerceAtLeast(0)
     val safeTotal = totalChecks.coerceAtLeast(0)
     return when {
-        safeGraded > 0 -> {
-            val unit = if (safeGraded == 1) "check" else "checks"
-            "$safeCorrect of $safeGraded $unit correct"
-        }
-        safeAnswered > 0 -> {
-            val unit = if (safeAnswered == 1) "question" else "questions"
-            "$safeAnswered $unit answered"
-        }
-        safeTotal > 0 -> {
-            val unit = if (safeTotal == 1) "check" else "checks"
-            "0 of $safeTotal $unit answered"
-        }
-        else -> "No checks yet"
+        safeGraded > 0 -> strings.a11yStreakCorrect(safeCorrect, safeGraded)
+        safeAnswered > 0 -> strings.a11yStreakAnswered(safeAnswered)
+        safeTotal > 0 -> strings.a11yStreakZeroOfTotal(safeTotal)
+        else -> strings.a11yStreakNoChecks
     }
 }
 
@@ -78,51 +73,50 @@ fun masteryRingDescription(
     mastery: Float?,
     knowledge: Knowledge?,
     answeredCount: Int = 0,
+    strings: AppStrings = StringsEn,
 ): String {
-    val knowledgeLabel = when (knowledge) {
-        Knowledge.SOLID -> "Solid"
-        Knowledge.PARTIAL -> "Partial"
-        Knowledge.SHAKY -> "Shaky"
-        null -> null
-    }
+    val knowledgeLabel = knowledge?.let { strings.knowledgeLabel(it) }
     if (mastery != null) {
         val percent = (mastery.coerceIn(0f, 1f) * 100f).roundToInt()
         return if (knowledgeLabel != null) {
-            "Mastery: $percent%, $knowledgeLabel"
+            strings.a11yMasteryPercentAndKnowledge(percent, knowledgeLabel)
         } else {
-            "Mastery: $percent%"
+            strings.a11yMasteryPercent(percent)
         }
     }
     return when {
-        knowledgeLabel != null -> "Mastery: $knowledgeLabel"
-        answeredCount == 0 -> "Step complete"
-        else -> "Mastery unavailable"
+        knowledgeLabel != null -> strings.a11yMasteryKnowledge(knowledgeLabel)
+        answeredCount == 0 -> strings.a11yMasteryStepComplete
+        else -> strings.a11yMasteryUnavailable
     }
 }
 
-fun focusCardCounterDescription(currentIndex: Int, totalCards: Int): String {
-    if (totalCards <= 0) return "No cards"
+fun focusCardCounterDescription(
+    currentIndex: Int,
+    totalCards: Int,
+    strings: AppStrings = StringsEn,
+): String {
+    if (totalCards <= 0) return strings.a11yFocusNoCards
     val position = (currentIndex + 1).coerceIn(1, totalCards)
-    return "Card $position of $totalCards"
+    return strings.a11yFocusCardOfTotal(position, totalCards)
 }
 
-fun graphStatsDescription(totalNodes: Int, totalLinks: Int): String {
+fun graphStatsDescription(
+    totalNodes: Int,
+    totalLinks: Int,
+    strings: AppStrings = StringsEn,
+): String {
     val safeNodes = totalNodes.coerceAtLeast(0)
     val safeLinks = totalLinks.coerceAtLeast(0)
-    val nodeUnit = if (safeNodes == 1) "node" else "nodes"
-    val linkUnit = if (safeLinks == 1) "link" else "links"
-    return "$safeNodes $nodeUnit, $safeLinks $linkUnit"
+    return strings.a11yGraphStats(safeNodes, safeLinks)
 }
 
-fun graphCanvasDescription(propositionCount: Int, planStepCount: Int): String {
+fun graphCanvasDescription(
+    propositionCount: Int,
+    planStepCount: Int,
+    strings: AppStrings = StringsEn,
+): String {
     val safeProps = propositionCount.coerceAtLeast(0)
     val safePlans = planStepCount.coerceAtLeast(0)
-    val propUnit = if (safeProps == 1) "idea" else "ideas"
-    val planPart = if (safePlans > 0) {
-        val planUnit = if (safePlans == 1) "plan step" else "plan steps"
-        " and $safePlans $planUnit"
-    } else {
-        ""
-    }
-    return "Knowledge graph map with $safeProps $propUnit$planPart. Switch to List view to browse all ideas."
+    return strings.a11yGraphCanvas(safeProps, safePlans)
 }

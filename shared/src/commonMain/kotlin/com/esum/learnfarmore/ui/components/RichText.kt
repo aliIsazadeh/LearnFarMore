@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 import kotlinx.coroutines.delay
 
 sealed interface RichBlock {
@@ -567,6 +568,7 @@ private fun RichCodeBlock(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
@@ -595,7 +597,7 @@ private fun RichCodeBlock(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = language.ifBlank { "code" },
+                        text = language.ifBlank { strings.codeFallbackLabel },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                             textDirection = TextDirection.Ltr,
@@ -627,7 +629,7 @@ private fun RichCodeBlock(
                                 )
                             }
                             Text(
-                                text = if (copied) "Copied" else "Copy",
+                                text = if (copied) strings.copied else strings.copy,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (copied) colors.onTertiaryContainer else colors.onSurfaceVariant,
                             )

@@ -15,6 +15,9 @@ import com.esum.learnfarmore.domain.PracticeOutcome
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.SessionKind
 import com.esum.learnfarmore.domain.StepStatus
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 
 data class SessionSummary(
     val headline: String,
@@ -23,16 +26,19 @@ data class SessionSummary(
 )
 
 /** Null until the session is finished: every plan step done, or every practice target scored. */
-fun Session.summary(items: List<TranscriptItem>): SessionSummary? {
+fun Session.summary(
+    items: List<TranscriptItem>,
+    strings: AppStrings = StringsEn,
+): SessionSummary? {
     val answers = items.filterIsInstance<TranscriptItem.Asked>().mapNotNull { it.answer }
-    val answered = "${answers.size} ${if (answers.size == 1) "question" else "questions"} answered"
-    val usageLine = if (usage.requests > 0) formatSessionUsage(usage) else null
+    val answered = strings.summaryAnsweredCount(answers.size)
+    val usageLine = if (usage.requests > 0) formatSessionUsage(usage, strings) else null
     if (kind == SessionKind.PRACTICE) {
         if (practiceTargets.isEmpty() || practiceResults.size < practiceTargets.size) return null
         val passed = practiceResults.count { it.outcome == PracticeOutcome.PASSED }
         return SessionSummary(
-            headline = "Practice complete: $passed of ${practiceResults.size} passed",
-            detail = "$answered. Failed ideas stay marked as shaky on the graph.",
+            headline = strings.summaryPracticeComplete(passed, practiceResults.size),
+            detail = strings.summaryPracticeDetail(answered),
             usage = usageLine,
         )
     }
@@ -41,11 +47,11 @@ fun Session.summary(items: List<TranscriptItem>): SessionSummary? {
     val guesses = answers.count { it.confidence == Confidence.GUESS }
     val parts = buildList {
         add(answered)
-        add("$ideas ${if (ideas == 1) "idea" else "ideas"} added to the graph")
-        if (guesses > 0) add("$guesses ${if (guesses == 1) "guess" else "guesses"}, worth a practice round")
+        add(strings.summaryIdeasAdded(ideas))
+        if (guesses > 0) add(strings.summaryGuessesWorthPractice(guesses))
     }
     return SessionSummary(
-        headline = "Session complete: ${plan.size} of ${plan.size} steps done",
+        headline = strings.summarySessionComplete(plan.size),
         detail = parts.joinToString(". ") + ".",
         usage = usageLine,
     )
@@ -54,6 +60,7 @@ fun Session.summary(items: List<TranscriptItem>): SessionSummary? {
 @Composable
 fun SessionSummaryStrip(summary: SessionSummary, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         shape = RoundedCornerShape(12.dp),
@@ -64,7 +71,7 @@ fun SessionSummaryStrip(summary: SessionSummary, modifier: Modifier = Modifier) 
             Text(summary.detail, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
             summary.usage?.let { usageText ->
                 Text(
-                    text = "Token usage: $usageText",
+                    text = strings.summaryTokenUsage(usageText),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onPrimaryContainer.copy(alpha = 0.8f),
                     modifier = Modifier.padding(top = 4.dp),

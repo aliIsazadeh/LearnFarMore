@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.data.SessionDisplayMode
 import com.esum.learnfarmore.data.ThemeMode
 import com.esum.learnfarmore.data.ThemeStyle
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 import com.esum.learnfarmore.ui.session.formatTokenCount
 
 @Composable
@@ -45,6 +46,7 @@ internal fun SettingsHubScreen(
     onOpenStudyAndSync: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -54,69 +56,62 @@ internal fun SettingsHubScreen(
     ) {
         val activeToken = state.savedTokens.firstOrNull { it.id == state.activeTokenId }
         val providersSubtitle = if (activeToken != null) {
-            "${tokenDisplayTitle(activeToken)} · ${activeToken.model}"
+            "${tokenDisplayTitle(activeToken, strings)} · ${activeToken.model}"
         } else if (state.savedTokens.isEmpty()) {
-            "No provider configured · Tap to add"
+            strings.settingsNoProviderConfigured
         } else {
-            "${providerLabel(state.provider)} · ${state.model}"
+            "${providerLabel(state.provider, strings)} · ${state.model}"
         }
         val providersBadge = if (state.savedTokens.isNotEmpty()) {
-            "${state.savedTokens.size} saved"
+            strings.settingsSavedCountBadge(state.savedTokens.size)
         } else {
             null
         }
 
         SettingsHubRowCard(
-            title = "AI Providers & Keys",
+            title = strings.settingsProvidersTitle,
             subtitle = providersSubtitle,
             badge = providersBadge,
             onClick = onOpenProviders,
         )
 
-        val themeModeLabel = when (state.themeMode) {
-            ThemeMode.SYSTEM -> "System"
-            ThemeMode.LIGHT -> "Light"
-            ThemeMode.DARK -> "Dark"
-        }
+        val themeModeLabel = strings.themeModeLabel(state.themeMode)
         val styleLabel = if (state.themeStyle == ThemeStyle.NORMAL) {
-            "Normal (${state.normalAccentColor.displayName})"
+            "${strings.themeStyleName(state.themeStyle)} (${strings.normalAccentName(state.normalAccentColor)})"
         } else {
-            state.themeStyle.displayName
+            strings.themeStyleName(state.themeStyle)
         }
         SettingsHubRowCard(
-            title = "Appearance & Language",
+            title = strings.settingsAppearanceTitle,
             subtitle = "$styleLabel · $themeModeLabel · ${state.language.displayName}",
             badge = null,
             onClick = onOpenAppearance,
         )
 
-        val sessionModeLabel = when (state.defaultSessionMode) {
-            SessionDisplayMode.FOCUS -> "Focus view"
-            SessionDisplayMode.CARDS -> "Cards view"
-            SessionDisplayMode.CHAT -> "Chat view"
-        }
-        val probeLabel = state.probeLimit.takeIf { it.isNotBlank() }?.let { "Probe limit: $it" } ?: "Default probing"
+        val sessionModeLabel = strings.sessionModeViewLabel(state.defaultSessionMode)
+        val probeLabel = state.probeLimit.takeIf { it.isNotBlank() }?.let { strings.settingsProbeLimitLabel(it) }
+            ?: strings.settingsDefaultProbing
         val syncLabel = when {
-            !sync.connected -> "GitHub sync off"
-            sync.enabled && sync.repo.isNotBlank() -> "Syncing ${sync.repo}"
-            else -> "GitHub connected"
+            !sync.connected -> strings.settingsGitHubSyncOff
+            sync.enabled && sync.repo.isNotBlank() -> strings.settingsGitHubSyncingRepo(sync.repo)
+            else -> strings.settingsGitHubConnected
         }
         val usageLabel = if (usageOverview.usage.totalTokens > 0L) {
-            "${formatTokenCount(usageOverview.usage.totalTokens)} tokens"
+            strings.settingsTokensCount(formatTokenCount(usageOverview.usage.totalTokens))
         } else {
-            "No usage yet"
+            strings.settingsNoUsageYet
         }
         SettingsHubRowCard(
-            title = "Study, Teacher & Sync",
+            title = strings.settingsHubStudyAndSyncTitle,
             subtitle = "$sessionModeLabel · $probeLabel · $syncLabel · $usageLabel",
             badge = null,
             onClick = onOpenStudyAndSync,
         )
 
         val uriHandler = LocalUriHandler.current
-        SettingsSectionCard(title = "LearnFarMore Cloud & About") {
+        SettingsSectionCard(title = strings.settingsCloudAboutTitle) {
             Text(
-                text = "Want LearnFarMore without managing API keys or GitHub sync? Join the Cloud waitlist or share feedback.",
+                text = strings.settingsCloudAboutBody,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -124,12 +119,12 @@ internal fun SettingsHubScreen(
                 onClick = { uriHandler.openUri(AppLinks.CLOUD_WAITLIST_URL) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Join Cloud waitlist & feedback")
+                Text(strings.settingsJoinCloudWaitlist)
             }
             TextButton(
                 onClick = { uriHandler.openUri(AppLinks.SOURCE_REPO_URL) },
             ) {
-                Text("Source code (AGPL-3.0)")
+                Text(strings.settingsSourceCode)
             }
         }
 
@@ -147,7 +142,7 @@ internal fun SettingsHubScreen(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = "API keys, model choices, and study preferences stay encrypted locally on this device.",
+                text = strings.settingsPrivacyFooter,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
