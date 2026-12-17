@@ -1,5 +1,6 @@
 package com.esum.learnfarmore.agent
 
+import com.esum.learnfarmore.data.AppLanguage
 import com.esum.learnfarmore.domain.LhMessage
 
 data class TangentMessage(
@@ -24,11 +25,13 @@ class TangentResponder(private val client: ModelClient) {
         goal: String,
         history: List<TangentMessage>,
         question: String,
+        language: AppLanguage = AppLanguage.ENGLISH,
     ): String = askWithUsage(
         stepTitle = stepTitle,
         goal = goal,
         history = history,
         question = question,
+        language = language,
     ).text
 
     suspend fun askWithUsage(
@@ -36,6 +39,7 @@ class TangentResponder(private val client: ModelClient) {
         goal: String,
         history: List<TangentMessage>,
         question: String,
+        language: AppLanguage = AppLanguage.ENGLISH,
     ): TangentReply {
         val trimmed = question.trim()
         require(trimmed.isNotEmpty()) { "Question must not be blank." }
@@ -43,7 +47,7 @@ class TangentResponder(private val client: ModelClient) {
             if (it.isLearner) LhMessage.User(it.text) else LhMessage.Assistant(it.text)
         } + LhMessage.User(trimmed)
         val reply = client.complete(
-            prompt = promptFor(stepTitle = stepTitle, goal = goal),
+            prompt = promptFor(stepTitle = stepTitle, goal = goal, language = language),
             messages = messages,
             tools = emptyList(),
         )
@@ -63,9 +67,18 @@ Rules:
 - Do not quiz the learner or advance the lesson.
 """
 
-        fun promptFor(stepTitle: String, goal: String): PromptParts = PromptParts(
-            stable = STABLE_SYSTEM.trim(),
-            dynamic = "The learner is mid-lesson on step \"$stepTitle\" (goal: \"$goal\"). Answer their quick side question in 2-4 plain sentences. Do not quiz them or advance the lesson.",
-        )
+        fun promptFor(
+            stepTitle: String,
+            goal: String,
+            language: AppLanguage = AppLanguage.ENGLISH,
+        ): PromptParts {
+            val base = "The learner is mid-lesson on step \"$stepTitle\" (goal: \"$goal\"). Answer their quick side question in 2-4 plain sentences. Do not quiz them or advance the lesson."
+            val langNote = languageInstruction(language)
+            val dynamic = if (langNote.isEmpty()) base else "$base\n$langNote"
+            return PromptParts(
+                stable = STABLE_SYSTEM.trim(),
+                dynamic = dynamic,
+            )
+        }
     }
 }

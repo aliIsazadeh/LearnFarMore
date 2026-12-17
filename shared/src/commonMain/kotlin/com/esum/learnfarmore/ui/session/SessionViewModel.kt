@@ -251,6 +251,7 @@ class SessionViewModel(
                         goal = session.goal,
                         history = priorHistory,
                         question = question,
+                        language = provider.language,
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -261,6 +262,7 @@ class SessionViewModel(
                         goal = session.goal,
                         history = priorHistory,
                         question = question,
+                        language = provider.language,
                     )
                 }
                 container.sessions.get(sessionId)?.let { latest ->

@@ -1,5 +1,6 @@
 package com.esum.learnfarmore.agent
 
+import com.esum.learnfarmore.data.AppLanguage
 import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.LhMessage
 import com.esum.learnfarmore.domain.Session
@@ -38,10 +39,14 @@ class GraphExtractor(
 ) {
 
     /** Records the propositions the learner now holds from messages not yet extracted. */
-    suspend fun extract(session: Session, graph: KnowledgeGraph): ExtractionResult {
+    suspend fun extract(
+        session: Session,
+        graph: KnowledgeGraph,
+        language: AppLanguage = AppLanguage.ENGLISH,
+    ): ExtractionResult {
         val system = systemPrompt(graph)
         val messages = mutableListOf<LhMessage>(LhMessage.User(transcript(session.messages.drop(session.graphedThrough))))
-        val prompt = PromptParts(stable = system)
+        val prompt = PromptParts(stable = system, dynamic = languageInstruction(language))
         var reply = client.complete(prompt, messages, listOf(TeacherTools.recordPropositionSpec))
         var usage = SessionUsage() + reply.usage
         if (reply.toolCalls.isEmpty()) {

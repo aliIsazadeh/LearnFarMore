@@ -1,7 +1,15 @@
 package com.esum.learnfarmore.agent
 
+import com.esum.learnfarmore.data.AppLanguage
 import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.Session
+
+internal fun languageInstruction(language: AppLanguage): String =
+    if (language == AppLanguage.ENGLISH) {
+        ""
+    } else {
+        "Respond, teach, ask questions, and write all learner-facing text in ${language.englishName} (${language.displayName}). Keep tool names, IDs, and JSON keys in English."
+    }
 
 internal object TeachingPrompt {
 
@@ -14,8 +22,12 @@ internal object TeachingPrompt {
         append(STYLE.trim())
     }
 
-    fun parts(session: Session, graph: KnowledgeGraph = KnowledgeGraph()): PromptParts {
-        if (session.isPractice()) return PracticePrompt.parts(session, graph)
+    fun parts(
+        session: Session,
+        graph: KnowledgeGraph = KnowledgeGraph(),
+        language: AppLanguage = AppLanguage.ENGLISH,
+    ): PromptParts {
+        if (session.isPractice()) return PracticePrompt.parts(session, graph, language)
         val stable = buildString {
             appendLine((if (session.isTeaching()) TEACHER else PROBER).trim())
             appendLine()
@@ -70,6 +82,12 @@ internal object TeachingPrompt {
                     }
                 }
                 // Probe / compaction checkpoints live only in modelMessages() — do not duplicate here.
+            }
+            val langNote = languageInstruction(language)
+            if (langNote.isNotEmpty()) {
+                appendLine()
+                appendLine("## Language")
+                appendLine(langNote)
             }
         }
         return PromptParts(stable = stable, dynamic = dynamic)

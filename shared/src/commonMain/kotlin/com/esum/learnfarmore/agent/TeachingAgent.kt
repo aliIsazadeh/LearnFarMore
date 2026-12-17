@@ -1,5 +1,6 @@
 package com.esum.learnfarmore.agent
 
+import com.esum.learnfarmore.data.AppLanguage
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.LearnerAnswer
@@ -41,6 +42,7 @@ class TeachingAgent(
         initial: TeachingState,
         onStreamDelta: (String) -> Unit = {},
         onStreamReset: () -> Unit = {},
+        language: AppLanguage = AppLanguage.ENGLISH,
         onUpdate: suspend (TeachingState) -> Unit,
     ): TeachingState {
         var state = initial
@@ -50,7 +52,7 @@ class TeachingAgent(
             onStreamReset()
             val reply = try {
                 client.completeStream(
-                    prompt = TeachingPrompt.parts(state.session, state.graph),
+                    prompt = TeachingPrompt.parts(state.session, state.graph, language),
                     messages = state.session.modelMessages(),
                     tools = TeachingPrompt.toolsFor(state.session),
                     onTextDelta = onStreamDelta,

@@ -1,11 +1,16 @@
 package com.esum.learnfarmore.agent
 
+import com.esum.learnfarmore.data.AppLanguage
 import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.Session
 
 internal object PracticePrompt {
 
-    fun parts(session: Session, graph: KnowledgeGraph = KnowledgeGraph()): PromptParts {
+    fun parts(
+        session: Session,
+        graph: KnowledgeGraph = KnowledgeGraph(),
+        language: AppLanguage = AppLanguage.ENGLISH,
+    ): PromptParts {
         val stable = buildString {
             appendLine(METHOD.trim())
             appendLine()
@@ -21,6 +26,12 @@ internal object PracticePrompt {
                 appendLine("None listed. Use list_sessions and list_propositions to find held ideas to practice.")
             } else {
                 targets.forEach { (id, statement) -> appendLine("- $id: $statement") }
+            }
+            val langNote = languageInstruction(language)
+            if (langNote.isNotEmpty()) {
+                appendLine()
+                appendLine("## Language")
+                appendLine(langNote)
             }
         }
         return PromptParts(stable = stable, dynamic = dynamic)
