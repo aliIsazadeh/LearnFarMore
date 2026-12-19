@@ -55,8 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.esum.learnfarmore.agent.gradedAnswersInRun
-import com.esum.learnfarmore.agent.stepStats
+import com.esum.learnfarmore.agent.gradedStepAnswersInRun
+import com.esum.learnfarmore.agent.stepStatsForGraded
 import com.esum.learnfarmore.domain.Knowledge
 import com.esum.learnfarmore.domain.KnowledgeGraph
 import com.esum.learnfarmore.domain.Session
@@ -95,7 +95,7 @@ fun DebriefScene(
         ?: run.stepTitle.ifBlank { run.stepId }
     val debrief = run.debrief
     val stats = remember(session, run, debrief) {
-        stepStats(session.gradedAnswersInRun(run, json), debrief?.knowledge)
+        stepStatsForGraded(session.gradedStepAnswersInRun(run, json), debrief?.knowledge)
     }
     val mastery = stats.mastery
     val isStrong = when {

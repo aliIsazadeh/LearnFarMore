@@ -16,6 +16,7 @@ import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -233,5 +234,75 @@ class LessonStateTest {
             now = 60L,
         )
         assertEquals(listOf("prop-1"), withDebrief.stepRuns.last().addedPropositionIds)
+    }
+
+    @Test
+    fun gradedStepAnswersIncludeWrittenGradesPartialWeightAndExcludePicks() {
+        assertEquals(0.5f, masteryWeight(LearnerAnswer("text", confidence = Confidence.CONFIDENT), AnswerVerdict.PARTIAL))
+        assertEquals(0.1f, masteryWeight(LearnerAnswer(TeacherTools.DONT_KNOW, confidence = Confidence.GUESS), AnswerVerdict.INCORRECT))
+
+        val base = newSession("s1", "Compose", 0L).copy(
+            phase = SessionPhase.TEACHING,
+            plan = listOf(PlanStep("s1", "Step 1")),
+        ).withStepRunStarted(PlanStep("s1", "Step 1"), 10L)
+        val run = base.openStepRun()!!
+
+        val prefPick = ToolCall(
+            "pref1",
+            TeacherTools.ASK_QUESTION,
+            buildJsonObject {
+                put("prompt", "Which example?")
+                put("purpose", "preference")
+                put("kind", "multi_pick")
+                putJsonArray("options") { add(kotlinx.serialization.json.JsonPrimitive("Network")); add(kotlinx.serialization.json.JsonPrimitive("Timer")) }
+            },
+        )
+        val writtenCheck = ToolCall(
+            "w1",
+            TeacherTools.ASK_QUESTION,
+            buildJsonObject {
+                put("prompt", "Explain keys")
+                put("purpose", "check")
+                put("kind", "written")
+            },
+        )
+        val ungradedWritten = ToolCall(
+            "w2",
+            TeacherTools.ASK_QUESTION,
+            buildJsonObject {
+                put("prompt", "Another written")
+                put("purpose", "check")
+                put("kind", "written")
+            },
+        )
+        val gradeW1 = ToolCall(
+            "g1",
+            TeacherTools.GRADE_ANSWER,
+            buildJsonObject {
+                put("call_id", "w1")
+                put("verdict", "partial")
+                put("got_right", "Good start.")
+            },
+        )
+
+        val withDialogue = base.copy(
+            messages = base.messages + listOf(
+                LhMessage.Assistant("", listOf(prefPick)),
+                LhMessage.ToolResult("pref1", json.encodeToString(LearnerAnswer.serializer(), LearnerAnswer("Network", selections = listOf("Network")))),
+                LhMessage.Assistant("", listOf(writtenCheck)),
+                LhMessage.ToolResult("w1", json.encodeToString(LearnerAnswer.serializer(), LearnerAnswer("Keys trigger restart", confidence = Confidence.CONFIDENT))),
+                LhMessage.Assistant("", listOf(gradeW1, ungradedWritten)),
+                LhMessage.ToolResult("g1", "Graded."),
+                LhMessage.ToolResult("w2", json.encodeToString(LearnerAnswer.serializer(), LearnerAnswer("Left ungraded", confidence = Confidence.CONFIDENT))),
+            ),
+        )
+
+        assertEquals(2, withDialogue.questionsInRun(run)) // preference excluded from check count
+        val graded = withDialogue.gradedStepAnswersInRun(run, json)
+        assertEquals(1, graded.size)
+        assertEquals(AnswerVerdict.PARTIAL, graded.single().verdict)
+        val stats = stepStatsForGraded(graded)
+        assertEquals(0.5f, stats.mastery)
+        assertEquals(0, stats.confidentWrong)
     }
 }

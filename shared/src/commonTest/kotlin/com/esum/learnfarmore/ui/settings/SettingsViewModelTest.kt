@@ -201,7 +201,7 @@ class SettingsViewModelTest {
         )
         assertEquals("OpenRouter", tokenDisplayTitle(labeled))
         assertEquals("OpenAI-compatible • openai/gpt-5", tokenSubtitle(labeled))
-        assertEquals("\u2066••••4444\u2069 • https://openrouter.ai/api/v1", tokenDetails(labeled))
+        assertEquals("\u2066••••4444\u2069 • \u2066https://openrouter.ai/api/v1\u2069", tokenDetails(labeled))
 
         val unlabeled = SavedToken(
             id = "2",
@@ -459,5 +459,15 @@ class SettingsViewModelTest {
             assertTrue(language.englishName.isNotBlank(), "Expected non-blank englishName for ${language.name}")
             assertTrue(language.displayName.isNotBlank(), "Expected non-blank displayName for ${language.name}")
         }
+    }
+
+    @Test
+    fun setAllowWrittenQuestionsPersistsAndSurvivesSave() = runSettingsTest {
+        val vm = createViewModel()
+        assertFalse(vm.state.value.allowWrittenQuestions)
+
+        vm.setAllowWrittenQuestions(true)
+        assertTrue(vm.state.first { it.allowWrittenQuestions }.allowWrittenQuestions)
+        assertTrue(container.settings.settings.first { it.allowWrittenQuestions }.allowWrittenQuestions)
     }
 }

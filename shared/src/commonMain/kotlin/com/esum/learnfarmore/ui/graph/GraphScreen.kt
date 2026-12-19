@@ -1054,8 +1054,9 @@ private fun PropositionInspector(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(strings.roadmapQuestionPrefix(item.question.prompt), style = MaterialTheme.typography.bodySmall)
+                                    val confSuffix = answer.confidence?.let { " (${strings.confidenceLabel(it)})" }.orEmpty()
                                     Text(
-                                        strings.roadmapAnswerPrefix("${displayAnswerOption(answer.answer, strings)} (${strings.confidenceLabel(answer.confidence)})"),
+                                        strings.roadmapAnswerPrefix("${displayAnswerOption(answer.answer, strings)}$confSuffix"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )

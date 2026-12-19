@@ -42,6 +42,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.agent.Question
+import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.ui.components.RichText
 import com.esum.learnfarmore.ui.i18n.LocalStrings
@@ -68,6 +69,13 @@ fun SessionCardList(
     onOpenSettings: () -> Unit,
     nestedScrollConnection: NestedScrollConnection? = null,
     modifier: Modifier = Modifier,
+    draftSelections: Set<String> = emptySet(),
+    draftOtherText: String = "",
+    draftLetTutorPick: Boolean = false,
+    onToggleSelection: (String, String) -> Unit = { _, _ -> },
+    onToggleSelectAll: (String, List<String>) -> Unit = { _, _ -> },
+    onOtherTextChange: (String, String) -> Unit = { _, _ -> },
+    onLetTutorPickChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val visibleItems = remember(items) {
         var seenPending = false
@@ -118,11 +126,16 @@ fun SessionCardList(
                 is TranscriptItem.Asked -> {
                     val answer = item.answer
                     if (answer != null) {
+                        val checkingWritten = running &&
+                            item.question.kind == QuestionKind.WRITTEN &&
+                            item.writtenGrade == null
                         AnsweredQuestionCard(
                             question = item.question,
                             answer = answer,
                             expanded = item.key in expandedAnsweredIds,
                             onToggleExpand = { onToggleAnsweredExpanded(item.key) },
+                            writtenGrade = item.writtenGrade,
+                            isCheckingAnswer = checkingWritten,
                         )
                     } else {
                         val isCurrentDraft = draftQuestionId == item.question.callId
@@ -135,6 +148,13 @@ fun SessionCardList(
                             onThinkingChange = { onThinkingChange(item.question.callId, it) },
                             onConfidenceSelect = { onConfidenceSelect(item.question.callId, it) },
                             onSubmit = { onSubmitAnswer(item.question) },
+                            draftSelections = if (isCurrentDraft) draftSelections else emptySet(),
+                            draftOtherText = if (isCurrentDraft) draftOtherText else "",
+                            draftLetTutorPick = if (isCurrentDraft) draftLetTutorPick else false,
+                            onToggleSelection = { option -> onToggleSelection(item.question.callId, option) },
+                            onToggleSelectAll = { onToggleSelectAll(item.question.callId, item.question.options) },
+                            onOtherTextChange = { text -> onOtherTextChange(item.question.callId, text) },
+                            onLetTutorPickChange = { enabled -> onLetTutorPickChange(item.question.callId, enabled) },
                         )
                     }
                 }

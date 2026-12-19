@@ -78,6 +78,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.esum.learnfarmore.AppContainer
 import com.esum.learnfarmore.agent.LessonStage
 import com.esum.learnfarmore.agent.Question
+import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.agent.QuestionPurpose
 import com.esum.learnfarmore.agent.SessionStatus
 import com.esum.learnfarmore.agent.TeacherTools
@@ -110,10 +111,13 @@ import com.esum.learnfarmore.ui.roadmap.RoadmapScene
 import com.esum.learnfarmore.ui.session.components.AnsweredQuestionCard
 import com.esum.learnfarmore.ui.session.components.ErrorPanel
 import com.esum.learnfarmore.ui.session.components.GraphAddedBanner
+import com.esum.learnfarmore.ui.session.components.MultiPickExtras
+import com.esum.learnfarmore.ui.session.components.MultiSelectChoicesColumn
 import com.esum.learnfarmore.ui.session.components.SessionCardList
 import com.esum.learnfarmore.ui.session.components.SessionModeDropdown
 import com.esum.learnfarmore.ui.session.components.StreamingTeacherBlock
 import com.esum.learnfarmore.ui.session.components.ThinkingCard
+import com.esum.learnfarmore.ui.session.components.WrittenQuestionInput
 import kotlin.math.roundToInt
 
 private sealed interface SessionSceneTarget {
@@ -226,6 +230,11 @@ fun SessionScreen(
                 onDismissTangent = viewModel::dismissTangent,
                 onTangentInputChange = viewModel::setTangentInput,
                 onSendTangentQuestion = viewModel::sendTangentQuestion,
+                onToggleSelection = viewModel::toggleDraftSelection,
+                onToggleSelectAll = viewModel::toggleSelectAllDraftOptions,
+                onOtherTextChange = viewModel::setDraftOtherText,
+                onLetTutorPickChange = viewModel::setDraftLetTutorPick,
+                onAllowWrittenQuestionsChange = viewModel::setAllowWrittenQuestions,
             )
 
             is SessionSceneTarget.Debrief -> DebriefScene(
@@ -334,6 +343,8 @@ private fun ClassicSessionScaffold(
                 onBackToRoadmap = onBackToRoadmap,
                 onModeSelected = viewModel::setDisplayMode,
                 onExpandHeader = { headerCollapsed = false },
+                allowWrittenQuestions = state.allowWrittenQuestions,
+                onAllowWrittenQuestionsChange = viewModel::setAllowWrittenQuestions,
             )
         },
     ) { padding ->
@@ -387,6 +398,13 @@ private fun ClassicSessionScaffold(
                         onRetry = viewModel::retry,
                         onOpenSettings = onOpenSettings,
                         modifier = Modifier.fillMaxSize(),
+                        draftSelections = state.draftSelections,
+                        draftOtherText = state.draftOtherText,
+                        draftLetTutorPick = state.draftLetTutorPick,
+                        onToggleSelection = viewModel::toggleDraftSelection,
+                        onToggleSelectAll = viewModel::toggleSelectAllDraftOptions,
+                        onOtherTextChange = viewModel::setDraftOtherText,
+                        onLetTutorPickChange = viewModel::setDraftLetTutorPick,
                     )
 
                     SessionDisplayMode.CHAT -> {
@@ -428,6 +446,21 @@ private fun ClassicSessionScaffold(
                                                 viewModel.setDraftConfidence(status.question.callId, value)
                                             },
                                             onSubmit = { viewModel.submitDraftAnswer(status.question) },
+                                            draftSelections = state.draftSelections,
+                                            draftOtherText = state.draftOtherText,
+                                            draftLetTutorPick = state.draftLetTutorPick,
+                                            onToggleSelection = { option ->
+                                                viewModel.toggleDraftSelection(status.question.callId, option)
+                                            },
+                                            onToggleSelectAll = {
+                                                viewModel.toggleSelectAllDraftOptions(status.question.callId, status.question.options)
+                                            },
+                                            onOtherTextChange = { text ->
+                                                viewModel.setDraftOtherText(status.question.callId, text)
+                                            },
+                                            onLetTutorPickChange = { enabled ->
+                                                viewModel.setDraftLetTutorPick(status.question.callId, enabled)
+                                            },
                                         )
                                         status is SessionStatus.AwaitingLearner -> Composer(
                                             text = state.composerText,
@@ -464,6 +497,13 @@ private fun ClassicSessionScaffold(
                                 onOpenSettings = onOpenSettings,
                                 nestedScrollConnection = headerScrollConnection,
                                 modifier = Modifier.weight(1f),
+                                draftSelections = state.draftSelections,
+                                draftOtherText = state.draftOtherText,
+                                draftLetTutorPick = state.draftLetTutorPick,
+                                onToggleSelection = viewModel::toggleDraftSelection,
+                                onToggleSelectAll = viewModel::toggleSelectAllDraftOptions,
+                                onOtherTextChange = viewModel::setDraftOtherText,
+                                onLetTutorPickChange = viewModel::setDraftLetTutorPick,
                             )
                             if (!state.running && error == null) {
                                 when (status) {
@@ -526,6 +566,8 @@ private fun SessionCollapsibleHeader(
     onBackToRoadmap: () -> Unit,
     onModeSelected: (SessionDisplayMode) -> Unit,
     onExpandHeader: () -> Unit,
+    allowWrittenQuestions: Boolean = false,
+    onAllowWrittenQuestionsChange: ((Boolean) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val strings = LocalStrings.current
@@ -579,6 +621,8 @@ private fun SessionCollapsibleHeader(
                             SessionModeDropdown(
                                 currentMode = displayMode,
                                 onModeSelected = onModeSelected,
+                                allowWrittenQuestions = allowWrittenQuestions,
+                                onAllowWrittenQuestionsChange = onAllowWrittenQuestionsChange,
                             )
                             if (showRoadmapAction) {
                                 TextButton(
@@ -842,11 +886,16 @@ internal fun TranscriptList(
                 is TranscriptItem.Asked -> {
                     val answer = item.answer
                     if (answer != null) {
+                        val checkingWritten = running &&
+                            item.question.kind == QuestionKind.WRITTEN &&
+                            item.writtenGrade == null
                         AnsweredQuestionCard(
                             question = item.question,
                             answer = answer,
                             expanded = item.key in expandedAnsweredIds,
                             onToggleExpand = { onToggleAnsweredExpanded(item.key) },
+                            writtenGrade = item.writtenGrade,
+                            isCheckingAnswer = checkingWritten,
                         )
                     } else {
                         PendingChatQuestionCard(item.question)
@@ -922,6 +971,13 @@ internal fun AnswerDock(
     onThinkingChange: (String) -> Unit,
     onConfidenceSelect: (Confidence) -> Unit,
     onSubmit: () -> Unit,
+    draftSelections: Set<String> = emptySet(),
+    draftOtherText: String = "",
+    draftLetTutorPick: Boolean = false,
+    onToggleSelection: (String) -> Unit = {},
+    onToggleSelectAll: () -> Unit = {},
+    onOtherTextChange: (String) -> Unit = {},
+    onLetTutorPickChange: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val strings = LocalStrings.current
@@ -930,38 +986,76 @@ internal fun AnswerDock(
     val answer = if (isCurrent) draftAnswer else ""
     val thinking = if (isCurrent) draftThinking else ""
     val confidence = if (isCurrent) draftConfidence else null
-    val choices = remember(question.callId, question.options) {
-        optionsWithDontKnow(question.displayOptions())
+    val selections = if (isCurrent) draftSelections else emptySet()
+    val otherText = if (isCurrent) draftOtherText else ""
+    val letTutorPick = if (isCurrent) draftLetTutorPick else false
+    val choices = remember(question.callId, question.kind, question.options) {
+        question.displayOptions()
     }
     var showNoteField by remember(question.callId) { mutableStateOf(thinking.isNotBlank()) }
-    val hasAnswer = answer.isNotBlank()
+    val isUngradedPick = question.kind == QuestionKind.PICK || question.kind == QuestionKind.MULTI_PICK
+    val isDontKnow = !isUngradedPick && answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+    val hasAnswer = when (question.kind) {
+        QuestionKind.CHOICE, QuestionKind.PICK, QuestionKind.WRITTEN -> answer.isNotBlank()
+        QuestionKind.MULTI_CHOICE -> isDontKnow || selections.isNotEmpty()
+        QuestionKind.MULTI_PICK -> letTutorPick || selections.isNotEmpty() || otherText.isNotBlank()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (question.options.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                choices.forEach { option ->
-                    FilterChip(
-                        selected = answer == option,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onAnswerChange(option)
-                        },
-                        label = { Text(displayAnswerOption(option, strings)) },
-                    )
+        when (question.kind) {
+            QuestionKind.CHOICE, QuestionKind.PICK -> {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    choices.forEach { option ->
+                        FilterChip(
+                            selected = answer == option,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAnswerChange(option)
+                            },
+                            label = { Text(displayAnswerOption(option, strings)) },
+                        )
+                    }
                 }
             }
-        } else {
-            OutlinedTextField(
-                value = answer,
-                onValueChange = onAnswerChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(strings.sessionYourAnswerLabel) },
-                maxLines = 4,
-                shape = MaterialTheme.shapes.medium,
-            )
+            QuestionKind.MULTI_CHOICE -> {
+                MultiSelectChoicesColumn(
+                    choices = choices,
+                    selectedOptions = selections,
+                    dontKnowSelected = isDontKnow,
+                    onToggleOption = onToggleSelection,
+                    onDontKnowSelect = { onAnswerChange(TeacherTools.DONT_KNOW) },
+                )
+            }
+            QuestionKind.MULTI_PICK -> {
+                MultiSelectChoicesColumn(
+                    choices = choices,
+                    selectedOptions = selections,
+                    dontKnowSelected = false,
+                    onToggleOption = onToggleSelection,
+                    onDontKnowSelect = {},
+                )
+                MultiPickExtras(
+                    questionId = question.callId,
+                    allOptions = question.options,
+                    selectedOptions = selections,
+                    otherText = otherText,
+                    letTutorPick = letTutorPick,
+                    onToggleSelectAll = onToggleSelectAll,
+                    onOtherTextChange = onOtherTextChange,
+                    onLetTutorPick = { onLetTutorPickChange(!letTutorPick) },
+                )
+            }
+            QuestionKind.WRITTEN -> {
+                WrittenQuestionInput(
+                    answer = answer,
+                    isDontKnow = isDontKnow,
+                    onAnswerChange = onAnswerChange,
+                    onDontKnowSelect = { onAnswerChange(TeacherTools.DONT_KNOW) },
+                )
+            }
         }
 
         if (!showNoteField) {
@@ -1001,36 +1095,47 @@ internal fun AnswerDock(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            val isDontKnow = answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.alpha(if (isDontKnow) 0.4f else 1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Confidence.entries.forEach { value ->
-                        FilterChip(
-                            selected = !isDontKnow && confidence == value,
-                            enabled = !isDontKnow,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onConfidenceSelect(value)
-                            },
-                            label = { Text(confidenceLabel(value, strings)) },
-                        )
+                if (!isUngradedPick) {
+                    Row(
+                        modifier = Modifier.alpha(if (isDontKnow) 0.4f else 1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Confidence.entries.forEach { value ->
+                            FilterChip(
+                                selected = !isDontKnow && confidence == value,
+                                enabled = !isDontKnow,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onConfidenceSelect(value)
+                                },
+                                label = { Text(confidenceLabel(value, strings)) },
+                            )
+                        }
                     }
                 }
+                val countSuffix = when {
+                    question.kind == QuestionKind.MULTI_CHOICE && !isDontKnow && selections.isNotEmpty() ->
+                        " (${selections.size})"
+                    question.kind == QuestionKind.MULTI_PICK && !letTutorPick -> {
+                        val total = selections.size + if (otherText.isNotBlank()) 1 else 0
+                        if (total > 0) " ($total)" else ""
+                    }
+                    else -> ""
+                }
+                val buttonLabel = if (isUngradedPick) "Continue$countSuffix" else "Submit Answer$countSuffix"
                 Button(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSubmit()
                     },
-                    enabled = hasAnswer && (isDontKnow || confidence != null),
+                    enabled = hasAnswer && (isUngradedPick || isDontKnow || confidence != null),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text(strings.sessionSubmitAnswer)
+                    Text(if (isUngradedPick) "${strings.continueLabel}$countSuffix" else "${strings.sessionSubmitAnswer}$countSuffix")
                 }
             }
         }

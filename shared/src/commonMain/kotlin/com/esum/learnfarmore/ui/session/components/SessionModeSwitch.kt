@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -46,6 +47,8 @@ fun SessionModeDropdown(
     currentMode: SessionDisplayMode,
     onModeSelected: (SessionDisplayMode) -> Unit,
     modifier: Modifier = Modifier,
+    allowWrittenQuestions: Boolean = false,
+    onAllowWrittenQuestionsChange: ((Boolean) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val strings = LocalStrings.current
@@ -114,6 +117,35 @@ fun SessionModeDropdown(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onModeSelected(mode)
                         }
+                    },
+                )
+            }
+            if (onAllowWrittenQuestionsChange != null) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Written questions",
+                            fontWeight = if (allowWrittenQuestions) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (allowWrittenQuestions) colors.primary else colors.onSurface,
+                        )
+                    },
+                    trailingIcon = if (allowWrittenQuestions) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Enabled",
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onAllowWrittenQuestionsChange(!allowWrittenQuestions)
                     },
                 )
             }

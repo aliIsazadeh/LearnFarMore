@@ -92,6 +92,29 @@ internal fun StudyAndSyncSettingsScreen(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Allow written questions",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Off by default so you answer by tapping. Turn on when you want typed questions.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.allowWrittenQuestions,
+                    onCheckedChange = viewModel::setAllowWrittenQuestions,
+                )
+            }
+
             OutlinedTextField(
                 value = state.probeLimit,
                 onValueChange = viewModel::setProbeLimit,

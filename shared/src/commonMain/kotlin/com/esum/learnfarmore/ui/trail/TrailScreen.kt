@@ -102,11 +102,27 @@ private fun TrailCard(item: TrailItem) {
                     if (answer == null) {
                         Text(strings.trailWaitingForAnswer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
+                        val confLabel = answer.confidence?.let { strings.confidenceLabel(it) }.orEmpty()
                         Text(
-                            strings.trailYouAnswer(displayAnswerOption(answer.answer, strings), strings.confidenceLabel(answer.confidence)),
+                            strings.trailYouAnswer(displayAnswerOption(answer.answer, strings), confLabel),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        item.writtenGrade?.let { grade ->
+                            val label = when (grade.verdict) {
+                                com.esum.learnfarmore.agent.AnswerVerdict.CORRECT -> "Correct"
+                                com.esum.learnfarmore.agent.AnswerVerdict.PARTIAL -> "Partially right"
+                                com.esum.learnfarmore.agent.AnswerVerdict.INCORRECT -> "Not quite"
+                            }
+                            Text(
+                                text = buildString {
+                                    append(label)
+                                    if (grade.gotRight.isNotBlank()) append(" — ").append(grade.gotRight)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         if (answer.thinking.isNotBlank()) {
                             Text(answer.thinking, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
                         }

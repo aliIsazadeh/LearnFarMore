@@ -121,7 +121,7 @@ fun Session.runMessages(run: StepRun): List<LhMessage> {
 fun Session.runVisibleMessages(run: StepRun): List<LhMessage> =
     runMessages(run).filterNot { it.isStepRunMarker() }
 
-/** Number of non-rejected questions asked by the teacher inside [run]. */
+/** Number of non-rejected non-preference questions asked by the teacher inside [run]. */
 fun Session.questionsInRun(run: StepRun): Int {
     val slice = runMessages(run)
     val rejectedIds = slice.filterIsInstance<LhMessage.ToolResult>()
@@ -129,41 +129,93 @@ fun Session.questionsInRun(run: StepRun): Int {
         .mapTo(HashSet()) { it.callId }
     return slice.filterIsInstance<LhMessage.Assistant>()
         .flatMap { it.toolCalls }
-        .count { it.toQuestion() != null && it.id !in rejectedIds }
+        .count {
+            val q = it.toQuestion()
+            q != null && q.purpose != QuestionPurpose.PREFERENCE && it.id !in rejectedIds
+        }
 }
 
+data class GradedAnswer(
+    val answer: LearnerAnswer,
+    val verdict: AnswerVerdict,
+)
+
 /**
- * Graded answers inside [run]. Prefers CHECK answers so missing a pre-teaching Socratic PREDICT
- * does not penalize step mastery; falls back to all graded answers if the run has no graded checks.
+ * Graded answers inside [run], including locally graded choice/multi-choice and teacher-graded
+ * written answers. Excludes ungraded picks and ungraded written answers.
+ * Prefers CHECK answers so missing a pre-teaching Socratic PREDICT does not penalize step mastery;
+ * falls back to all graded answers if the run has no graded checks.
  */
-fun Session.gradedAnswersInRun(run: StepRun, json: Json): List<LearnerAnswer> {
+fun Session.gradedStepAnswersInRun(run: StepRun, json: Json): List<GradedAnswer> {
     val slice = runMessages(run)
     val results = slice.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
+    val grades = writtenGrades()
     val paired = slice.filterIsInstance<LhMessage.Assistant>().flatMap { message ->
         message.toolCalls.mapNotNull { call ->
             val question = call.toQuestion() ?: return@mapNotNull null
+            if (question.kind == QuestionKind.PICK || question.kind == QuestionKind.MULTI_PICK) return@mapNotNull null
             val result = results[call.id] ?: return@mapNotNull null
             if (result.isError) return@mapNotNull null
             val answer = runCatching { json.decodeFromString(LearnerAnswer.serializer(), result.content) }.getOrNull()
-                ?.takeIf { it.correct != null } ?: return@mapNotNull null
-            question.purpose to answer
+                ?: return@mapNotNull null
+            val verdict = when (question.kind) {
+                QuestionKind.WRITTEN -> grades[question.callId]?.verdict ?: when (answer.correct) {
+                    true -> AnswerVerdict.CORRECT
+                    false -> AnswerVerdict.INCORRECT
+                    null -> null
+                }
+                QuestionKind.CHOICE, QuestionKind.MULTI_CHOICE -> when (answer.correct) {
+                    true -> AnswerVerdict.CORRECT
+                    false -> AnswerVerdict.INCORRECT
+                    null -> null
+                }
+                QuestionKind.PICK, QuestionKind.MULTI_PICK -> null
+            } ?: return@mapNotNull null
+            question.purpose to GradedAnswer(answer, verdict)
         }
     }
     val checks = paired.filter { it.first == QuestionPurpose.CHECK }.map { it.second }
     return if (checks.isNotEmpty()) checks else paired.map { it.second }
 }
 
-fun stepStats(answers: List<LearnerAnswer>, knowledgeFallback: Knowledge? = null): StepStats {
-    val graded = answers.filter { it.correct != null }
-    val weights = graded.map { masteryWeight(it) }
-    val mastery = if (weights.isEmpty()) null else weights.average().toFloat()
-    val confidentWrong = graded.count {
-        it.correct == false &&
-            it.confidence == Confidence.CONFIDENT &&
-            it.answer.trim() != TeacherTools.DONT_KNOW
+/**
+ * Graded answers inside [run]. Prefers CHECK answers so missing a pre-teaching Socratic PREDICT
+ * does not penalize step mastery; falls back to all graded answers if the run has no graded checks.
+ */
+fun Session.gradedAnswersInRun(run: StepRun, json: Json): List<LearnerAnswer> =
+    gradedStepAnswersInRun(run, json).map { graded ->
+        val correct = when (graded.verdict) {
+            AnswerVerdict.CORRECT -> true
+            AnswerVerdict.INCORRECT -> false
+            AnswerVerdict.PARTIAL -> null
+        }
+        graded.answer.copy(correct = graded.answer.correct ?: correct)
     }
-    val guessedRight = graded.count {
-        it.correct == true && (it.confidence == Confidence.GUESS || it.confidence == Confidence.UNSURE)
+
+fun stepStats(answers: List<LearnerAnswer>, knowledgeFallback: Knowledge? = null): StepStats =
+    stepStatsForGraded(
+        answers.mapNotNull { answer ->
+            val verdict = when (answer.correct) {
+                true -> AnswerVerdict.CORRECT
+                false -> AnswerVerdict.INCORRECT
+                null -> null
+            } ?: return@mapNotNull null
+            GradedAnswer(answer, verdict)
+        },
+        knowledgeFallback = knowledgeFallback,
+    )
+
+fun stepStatsForGraded(answers: List<GradedAnswer>, knowledgeFallback: Knowledge? = null): StepStats {
+    val weights = answers.map { masteryWeight(it.answer, it.verdict) }
+    val mastery = if (weights.isEmpty()) null else weights.average().toFloat()
+    val confidentWrong = answers.count {
+        it.verdict == AnswerVerdict.INCORRECT &&
+            it.answer.confidence == Confidence.CONFIDENT &&
+            !it.answer.answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+    }
+    val guessedRight = answers.count {
+        it.verdict == AnswerVerdict.CORRECT &&
+            (it.answer.confidence == Confidence.GUESS || it.answer.confidence == Confidence.UNSURE)
     }
     val calibration = when {
         confidentWrong > 0 -> Calibration.OVERCONFIDENT
@@ -171,8 +223,8 @@ fun stepStats(answers: List<LearnerAnswer>, knowledgeFallback: Knowledge? = null
         else -> Calibration.WELL_CALIBRATED
     }
     return StepStats(
-        answered = graded.size,
-        correct = graded.count { it.correct == true },
+        answered = answers.size,
+        correct = answers.count { it.verdict == AnswerVerdict.CORRECT },
         confidentWrong = confidentWrong,
         guessedRight = guessedRight,
         mastery = mastery,
@@ -181,13 +233,19 @@ fun stepStats(answers: List<LearnerAnswer>, knowledgeFallback: Knowledge? = null
     )
 }
 
-/** Weight table from the roadmap plan. Null only if [answer.correct] is null. */
-fun masteryWeight(answer: LearnerAnswer): Float {
-    val correct = answer.correct ?: return 0f
-    if (answer.answer.trim() == TeacherTools.DONT_KNOW) return 0.1f
+/** Weight table from the roadmap plan. Partial written answers weigh 0.5f; ungraded answers return 0f. */
+fun masteryWeight(answer: LearnerAnswer, verdict: AnswerVerdict? = null): Float {
+    val resolved = verdict ?: when (answer.correct) {
+        true -> AnswerVerdict.CORRECT
+        false -> AnswerVerdict.INCORRECT
+        null -> return 0f
+    }
+    if (resolved == AnswerVerdict.PARTIAL) return 0.5f
+    val correct = resolved == AnswerVerdict.CORRECT
+    if (!correct && answer.answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)) return 0.1f
     return when {
         correct && answer.confidence == Confidence.CONFIDENT -> 1.0f
-        correct && answer.confidence == Confidence.UNSURE -> 0.7f
+        correct && (answer.confidence == Confidence.UNSURE || answer.confidence == null) -> 0.7f
         correct && answer.confidence == Confidence.GUESS -> 0.4f
         !correct && answer.confidence == Confidence.CONFIDENT -> 0.0f
         else -> 0.1f // wrong guess/unsure
@@ -233,7 +291,7 @@ fun roadmapNodes(session: Session, masteryByStep: Map<String, Float?> = emptyMap
 /** Mastery for a step's latest closed run, from graded answers. */
 fun Session.stepMastery(stepId: String, json: Json): Float? {
     val latest = latestClosedRun(stepId) ?: return null
-    return stepStats(gradedAnswersInRun(latest, json), latest.debrief?.knowledge).mastery
+    return stepStatsForGraded(gradedStepAnswersInRun(latest, json), latest.debrief?.knowledge).mastery
 }
 
 fun Session.withStepRunStarted(step: PlanStep, now: Long): Session {

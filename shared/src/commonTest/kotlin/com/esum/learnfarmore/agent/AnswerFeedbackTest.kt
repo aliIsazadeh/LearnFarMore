@@ -142,4 +142,65 @@ class AnswerFeedbackTest {
         val legacyQuestion = askCall(explanation = null).toQuestion()!!
         assertNull(legacyQuestion.explanation)
     }
+
+    @Test
+    fun multiChoiceShowsTwoVerdictsOnlyAndPickKindsReturnNull() {
+        val multiChoice = Question(
+            callId = "mc1",
+            prompt = "Select all side-effect APIs.",
+            purpose = QuestionPurpose.CHECK,
+            options = listOf("LaunchedEffect", "SideEffect", "Text", "Column"),
+            explanation = "LaunchedEffect and SideEffect schedule side effects.",
+            kind = QuestionKind.MULTI_CHOICE,
+            correctOptions = listOf("LaunchedEffect", "SideEffect"),
+        )
+        val exact = LearnerAnswer(
+            answer = "LaunchedEffect, SideEffect",
+            confidence = Confidence.CONFIDENT,
+            selections = listOf("LaunchedEffect", "SideEffect"),
+            correct = true,
+        )
+        val partial = LearnerAnswer(
+            answer = "LaunchedEffect",
+            confidence = Confidence.CONFIDENT,
+            selections = listOf("LaunchedEffect"),
+            correct = false,
+        )
+        val exactFb = assertNotNull(answerFeedback(multiChoice, exact))
+        assertEquals(AnswerVerdict.CORRECT, exactFb.verdict)
+        assertTrue(exactFb.correct)
+
+        val partialFb = assertNotNull(answerFeedback(multiChoice, partial))
+        assertEquals(AnswerVerdict.INCORRECT, partialFb.verdict)
+        assertFalse(partialFb.correct)
+        assertTrue(partialFb.text.startsWith("Not quite"))
+
+        val pick = Question("pk1", "Which next?", QuestionPurpose.PREFERENCE, listOf("A", "B"), kind = QuestionKind.PICK)
+        val multiPick = Question("mp1", "Which areas?", QuestionPurpose.PREFERENCE, listOf("A", "B"), kind = QuestionKind.MULTI_PICK)
+        assertNull(answerFeedback(pick, LearnerAnswer("A")))
+        assertNull(answerFeedback(multiPick, LearnerAnswer("A, B", selections = listOf("A", "B"))))
+    }
+
+    @Test
+    fun writtenQuestionsShowThreePartFeedbackWhenGraded() {
+        val written = Question("w1", "Why does LaunchedEffect restart?", QuestionPurpose.CHECK, emptyList(), kind = QuestionKind.WRITTEN)
+        val ans = LearnerAnswer("Because it reruns on recomposition", confidence = Confidence.UNSURE)
+
+        assertNull(answerFeedback(written, ans, writtenGrade = null))
+
+        val partialGrade = WrittenGrade(
+            callId = "w1",
+            verdict = AnswerVerdict.PARTIAL,
+            gotRight = "Right that it cancels and restarts.",
+            missing = "Only when a key changes, not every recomposition.",
+            modelAnswer = "It cancels the old coroutine and restarts only when a key changes.",
+        )
+        val fb = assertNotNull(answerFeedback(written, ans, partialGrade))
+        assertEquals(AnswerVerdict.PARTIAL, fb.verdict)
+        assertFalse(fb.correct)
+        assertEquals("Partially right", fb.text)
+        assertEquals("Right that it cancels and restarts.", fb.gotRight)
+        assertEquals("Only when a key changes, not every recomposition.", fb.missing)
+        assertEquals("It cancels the old coroutine and restarts only when a key changes.", fb.modelAnswer)
+    }
 }

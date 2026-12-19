@@ -297,6 +297,7 @@ object StringsFr : AppStrings {
         QuestionPurpose.PREDICT -> "Prédire"
         QuestionPurpose.CHECK -> "Vérifier"
         QuestionPurpose.PRACTICE -> "Pratiquer"
+        QuestionPurpose.PREFERENCE -> "Préférence"
     }
 
     override fun confidenceLabel(confidence: Confidence) = when (confidence) {
@@ -438,6 +439,7 @@ object StringsFr : AppStrings {
         QuestionPurpose.PREDICT -> "Prédiction"
         QuestionPurpose.CHECK -> "Vérification"
         QuestionPurpose.PRACTICE -> "Pratique"
+        QuestionPurpose.PREFERENCE -> "Préférence"
     }
 
     override fun a11yRoadmapStart(title: String) = "Départ : $title"

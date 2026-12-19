@@ -121,6 +121,7 @@ data class ProviderSettings(
     val savedTokens: List<SavedToken> = emptyList(),
     val activeTokenId: String? = null,
     val fastModel: String = "",
+    val allowWrittenQuestions: Boolean = false,
 ) {
     /** Only a custom OpenAI-compatible endpoint (for example a local server) may run without a key. */
     fun requiresApiKey(): Boolean = requiresApiKey(provider, baseUrl)
@@ -240,6 +241,7 @@ class SettingsRepository(
                         normalAccentColor = settings.normalAccentColor,
                         fontSize = settings.fontSize,
                         language = settings.language,
+                        allowWrittenQuestions = settings.allowWrittenQuestions,
                         savedTokens = current.savedTokens + token,
                         activeTokenId = token.id,
                     )
@@ -267,6 +269,7 @@ class SettingsRepository(
                             normalAccentColor = settings.normalAccentColor,
                             fontSize = settings.fontSize,
                             language = settings.language,
+                            allowWrittenQuestions = settings.allowWrittenQuestions,
                             savedTokens = updatedTokens,
                             activeTokenId = active.id,
                         )
@@ -295,6 +298,7 @@ class SettingsRepository(
                             normalAccentColor = settings.normalAccentColor,
                             fontSize = settings.fontSize,
                             language = settings.language,
+                            allowWrittenQuestions = settings.allowWrittenQuestions,
                             savedTokens = updatedTokens,
                             activeTokenId = matching?.id,
                         )
@@ -325,6 +329,7 @@ class SettingsRepository(
                                 normalAccentColor = settings.normalAccentColor,
                                 fontSize = settings.fontSize,
                                 language = settings.language,
+                                allowWrittenQuestions = settings.allowWrittenQuestions,
                                 savedTokens = remaining,
                                 activeTokenId = next.id,
                             )
@@ -341,6 +346,7 @@ class SettingsRepository(
                                 normalAccentColor = settings.normalAccentColor,
                                 fontSize = settings.fontSize,
                                 language = settings.language,
+                                allowWrittenQuestions = settings.allowWrittenQuestions,
                                 savedTokens = remaining,
                                 activeTokenId = null,
                             )
@@ -358,6 +364,7 @@ class SettingsRepository(
                             normalAccentColor = settings.normalAccentColor,
                             fontSize = settings.fontSize,
                             language = settings.language,
+                            allowWrittenQuestions = settings.allowWrittenQuestions,
                         )
                     }
                 }
@@ -508,6 +515,15 @@ class SettingsRepository(
                 _settings.value = updated
                 updatedToken
             }
+        }
+    }
+
+    /** Toggles whether the tutor may ask written free-text questions. */
+    suspend fun setAllowWrittenQuestions(enabled: Boolean) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val updated = _settings.value.copy(allowWrittenQuestions = enabled)
+            store.write(FILE, ProviderSettings.serializer(), updated)
+            _settings.value = updated
         }
     }
 

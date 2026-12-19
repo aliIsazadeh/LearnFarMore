@@ -92,7 +92,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.esum.learnfarmore.agent.AnswerVerdict
 import com.esum.learnfarmore.agent.Question
+import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.agent.SessionStatus
 import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.agent.displayOptions
@@ -116,13 +118,15 @@ import com.esum.learnfarmore.ui.session.components.AnsweredQuestionCard
 import com.esum.learnfarmore.ui.session.components.ErrorPanel
 import com.esum.learnfarmore.ui.session.components.GraphAddedBanner
 import com.esum.learnfarmore.ui.session.components.LearnerMessageCard
+import com.esum.learnfarmore.ui.session.components.MultiPickExtras
+import com.esum.learnfarmore.ui.session.components.MultiSelectChoicesColumn
 import com.esum.learnfarmore.ui.session.components.QuestionChoicesColumn
 import com.esum.learnfarmore.ui.session.components.SessionCardList
 import com.esum.learnfarmore.ui.session.components.SessionModeDropdown
 import com.esum.learnfarmore.ui.session.components.StreamingTeacherBlock
 import com.esum.learnfarmore.ui.session.components.ThinkingCard
+import com.esum.learnfarmore.ui.session.components.WrittenQuestionInput
 import com.esum.learnfarmore.ui.session.confidenceLabel
-import com.esum.learnfarmore.ui.session.optionsWithDontKnow
 import com.esum.learnfarmore.ui.session.purposeLabel
 import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.serialization.json.Json
@@ -149,6 +153,11 @@ fun LessonScene(
     onDismissTangent: () -> Unit = {},
     onTangentInputChange: (String) -> Unit = {},
     onSendTangentQuestion: (String) -> Unit = {},
+    onToggleSelection: (String, String) -> Unit = { _, _ -> },
+    onToggleSelectAll: (String, List<String>) -> Unit = { _, _ -> },
+    onOtherTextChange: (String, String) -> Unit = { _, _ -> },
+    onLetTutorPickChange: (String, Boolean) -> Unit = { _, _ -> },
+    onAllowWrittenQuestionsChange: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val strings = LocalStrings.current
@@ -157,15 +166,28 @@ fun LessonScene(
     val items = remember(session.messages, run.runKey, run.toMessage) { session.transcript(json, run) }
     val status = remember(session) { session.status() }
     val askedItems = remember(items) { items.filterIsInstance<TranscriptItem.Asked>() }
-    val answeredCount = remember(askedItems) { askedItems.count { it.answer != null } }
-    val gradedCount = remember(askedItems) { askedItems.count { it.answer?.correct != null } }
-    val correctCount = remember(askedItems) { askedItems.count { it.answer?.correct == true } }
-    val streakDescription = remember(correctCount, gradedCount, answeredCount, askedItems.size, strings) {
+    val gradableAsked = remember(askedItems) {
+        askedItems.filter {
+            it.question.kind != QuestionKind.PICK &&
+                it.question.kind != QuestionKind.MULTI_PICK &&
+                !(it.question.kind == QuestionKind.WRITTEN && it.answer != null && it.writtenGrade == null)
+        }
+    }
+    val answeredCount = remember(gradableAsked) { gradableAsked.count { it.answer != null } }
+    val gradedCount = remember(gradableAsked) {
+        gradableAsked.count { it.answer?.correct != null || it.writtenGrade != null }
+    }
+    val correctCount = remember(gradableAsked) {
+        gradableAsked.count {
+            it.answer?.correct == true || it.writtenGrade?.verdict == AnswerVerdict.CORRECT
+        }
+    }
+    val streakDescription = remember(correctCount, gradedCount, answeredCount, gradableAsked.size, strings) {
         streakDotsDescription(
             correctCount = correctCount,
             gradedCount = gradedCount,
             answeredCount = answeredCount,
-            totalChecks = askedItems.size,
+            totalChecks = gradableAsked.size,
             strings = strings,
         )
     }
@@ -246,6 +268,8 @@ fun LessonScene(
                                 SessionModeDropdown(
                                     currentMode = state.displayMode,
                                     onModeSelected = onModeSelected,
+                                    allowWrittenQuestions = state.allowWrittenQuestions,
+                                    onAllowWrittenQuestionsChange = onAllowWrittenQuestionsChange,
                                 )
                                 IconButton(
                                     onClick = onOpenTangent,
@@ -287,7 +311,7 @@ fun LessonScene(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (askedItems.isNotEmpty()) {
+                            if (gradableAsked.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier.semantics(mergeDescendants = true) {
                                         contentDescription = streakDescription
@@ -295,8 +319,9 @@ fun LessonScene(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    askedItems.forEach { asked ->
+                                    gradableAsked.forEach { asked ->
                                         val ans = asked.answer
+                                        val grade = asked.writtenGrade
                                         when {
                                             ans == null -> Surface(
                                                 modifier = Modifier.size(8.dp),
@@ -305,13 +330,19 @@ fun LessonScene(
                                                 border = BorderStroke(1.5.dp, colors.primary),
                                                 content = {},
                                             )
-                                            ans.correct == true -> Box(
+                                            ans.correct == true || grade?.verdict == AnswerVerdict.CORRECT -> Box(
                                                 modifier = Modifier
                                                     .size(8.dp)
                                                     .clip(CircleShape)
                                                     .background(colors.tertiary),
                                             )
-                                            ans.correct == false -> Box(
+                                            grade?.verdict == AnswerVerdict.PARTIAL -> Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.secondary),
+                                            )
+                                            ans.correct == false || grade?.verdict == AnswerVerdict.INCORRECT -> Box(
                                                 modifier = Modifier
                                                     .size(8.dp)
                                                     .clip(CircleShape)
@@ -402,6 +433,13 @@ fun LessonScene(
                         onRetry = onRetry,
                         onOpenSettings = onOpenSettings,
                         modifier = Modifier.fillMaxSize(),
+                        draftSelections = state.draftSelections,
+                        draftOtherText = state.draftOtherText,
+                        draftLetTutorPick = state.draftLetTutorPick,
+                        onToggleSelection = onToggleSelection,
+                        onToggleSelectAll = onToggleSelectAll,
+                        onOtherTextChange = onOtherTextChange,
+                        onLetTutorPickChange = onLetTutorPickChange,
                     )
 
                     SessionDisplayMode.CHAT -> {
@@ -437,6 +475,13 @@ fun LessonScene(
                                             onThinkingChange = { value -> onThinkingChange(status.question.callId, value) },
                                             onConfidenceSelect = { value -> onConfidenceSelect(status.question.callId, value) },
                                             onSubmit = { onSubmitAnswer(status.question) },
+                                            draftSelections = state.draftSelections,
+                                            draftOtherText = state.draftOtherText,
+                                            draftLetTutorPick = state.draftLetTutorPick,
+                                            onToggleSelection = { option -> onToggleSelection(status.question.callId, option) },
+                                            onToggleSelectAll = { onToggleSelectAll(status.question.callId, status.question.options) },
+                                            onOtherTextChange = { text -> onOtherTextChange(status.question.callId, text) },
+                                            onLetTutorPickChange = { enabled -> onLetTutorPickChange(status.question.callId, enabled) },
                                         )
                                         status is SessionStatus.AwaitingLearner -> Composer(
                                             text = state.composerText,
@@ -472,6 +517,13 @@ fun LessonScene(
                                 onOpenSettings = onOpenSettings,
                                 nestedScrollConnection = headerScrollConnection,
                                 modifier = Modifier.weight(1f),
+                                draftSelections = state.draftSelections,
+                                draftOtherText = state.draftOtherText,
+                                draftLetTutorPick = state.draftLetTutorPick,
+                                onToggleSelection = onToggleSelection,
+                                onToggleSelectAll = onToggleSelectAll,
+                                onOtherTextChange = onOtherTextChange,
+                                onLetTutorPickChange = onLetTutorPickChange,
                             )
                             if (!state.running && state.error == null) {
                                 when (status) {
@@ -698,10 +750,21 @@ internal fun FocusLessonView(
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    draftSelections: Set<String> = emptySet(),
+    draftOtherText: String = "",
+    draftLetTutorPick: Boolean = false,
+    onToggleSelection: (String, String) -> Unit = { _, _ -> },
+    onToggleSelectAll: (String, List<String>) -> Unit = { _, _ -> },
+    onOtherTextChange: (String, String) -> Unit = { _, _ -> },
+    onLetTutorPickChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
     val strings = LocalStrings.current
-    val isStreamingCardVisible = running && streamingText.isNotBlank() && deck.isOnLatest && deck.pendingReviewCardKey == null
+    val isStreamingCardVisible = running &&
+        streamingText.isNotBlank() &&
+        deck.isOnLatest &&
+        deck.pendingReviewCardKey == null &&
+        !deck.isAwaitingWrittenGrade()
     val bottomMode = resolveFocusBottomBar(
         deck = deck,
         status = status,
@@ -773,6 +836,7 @@ internal fun FocusLessonView(
                     } else {
                         FocusCardBody(
                             card = card,
+                            running = running,
                             draftQuestionId = draftQuestionId,
                             draftAnswer = draftAnswer,
                             draftThinking = draftThinking,
@@ -781,6 +845,13 @@ internal fun FocusLessonView(
                             onThinkingChange = onThinkingChange,
                             onToggleAnsweredExpanded = onToggleAnsweredExpanded,
                             modifier = Modifier.fillMaxSize(),
+                            draftSelections = draftSelections,
+                            draftOtherText = draftOtherText,
+                            draftLetTutorPick = draftLetTutorPick,
+                            onToggleSelection = onToggleSelection,
+                            onToggleSelectAll = onToggleSelectAll,
+                            onOtherTextChange = onOtherTextChange,
+                            onLetTutorPickChange = onLetTutorPickChange,
                         )
                     }
                 }
@@ -812,6 +883,9 @@ internal fun FocusLessonView(
                             draftQuestionId = draftQuestionId,
                             draftAnswer = draftAnswer,
                             draftConfidence = draftConfidence,
+                            draftSelections = draftSelections,
+                            draftOtherText = draftOtherText,
+                            draftLetTutorPick = draftLetTutorPick,
                             onConfidenceSelect = { value -> onConfidenceSelect(bottomMode.question.callId, value) },
                             onSubmit = { onSubmitAnswer(bottomMode.question) },
                         )
@@ -823,7 +897,7 @@ internal fun FocusLessonView(
                             if (fb != null && fb.correct) {
                                 AnswerFeedbackBanner(fb)
                             }
-                            if (bottomMode.waitingForTeacher && !isStreamingCardVisible) {
+                            if (bottomMode.waitingForTeacher && !isStreamingCardVisible && !bottomMode.checkingWrittenAnswer) {
                                 ThinkingCard()
                             }
                         }
@@ -965,6 +1039,9 @@ private fun FocusConfidenceSubmitBar(
     draftQuestionId: String?,
     draftAnswer: String,
     draftConfidence: Confidence?,
+    draftSelections: Set<String> = emptySet(),
+    draftOtherText: String = "",
+    draftLetTutorPick: Boolean = false,
     onConfidenceSelect: (Confidence) -> Unit,
     onSubmit: () -> Unit,
 ) {
@@ -974,70 +1051,90 @@ private fun FocusConfidenceSubmitBar(
     val isCurrent = draftQuestionId == question.callId
     val answer = if (isCurrent) draftAnswer else ""
     val confidence = if (isCurrent) draftConfidence else null
-    val hasAnswer = answer.isNotBlank()
-    val isDontKnow = answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+    val selections = if (isCurrent) draftSelections else emptySet()
+    val otherText = if (isCurrent) draftOtherText else ""
+    val letTutorPick = if (isCurrent) draftLetTutorPick else false
+    val isUngradedPick = question.kind == QuestionKind.PICK || question.kind == QuestionKind.MULTI_PICK
+    val isDontKnow = !isUngradedPick && answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+    val hasAnswer = when (question.kind) {
+        QuestionKind.CHOICE, QuestionKind.PICK, QuestionKind.WRITTEN -> answer.isNotBlank()
+        QuestionKind.MULTI_CHOICE -> isDontKnow || selections.isNotEmpty()
+        QuestionKind.MULTI_PICK -> letTutorPick || selections.isNotEmpty() || otherText.isNotBlank()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = strings.sessionHowSureAreYou,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (isDontKnow) 0.4f else 1f),
-            )
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (isDontKnow) 0.4f else 1f),
-            ) {
-                Confidence.entries.forEachIndexed { index, value ->
-                    val selected = !isDontKnow && confidence == value
-                    SegmentedButton(
-                        selected = selected,
-                        enabled = !isDontKnow,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onConfidenceSelect(value)
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = Confidence.entries.size,
-                        ),
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = colors.primaryContainer,
-                            activeContentColor = colors.onPrimaryContainer,
-                            inactiveContainerColor = colors.surfaceContainerLow,
-                            inactiveContentColor = colors.onSurfaceVariant,
-                            activeBorderColor = colors.primary,
-                            inactiveBorderColor = colors.outlineVariant,
-                        ),
-                        icon = {},
-                    ) {
-                        Text(
-                            text = confidenceLabel(value, strings),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+        if (!isUngradedPick) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = strings.sessionHowSureAreYou,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isDontKnow) 0.4f else 1f),
+                )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isDontKnow) 0.4f else 1f),
+                ) {
+                    Confidence.entries.forEachIndexed { index, value ->
+                        val selected = !isDontKnow && confidence == value
+                        SegmentedButton(
+                            selected = selected,
+                            enabled = !isDontKnow,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onConfidenceSelect(value)
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = Confidence.entries.size,
+                            ),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = colors.primaryContainer,
+                                activeContentColor = colors.onPrimaryContainer,
+                                inactiveContainerColor = colors.surfaceContainerLow,
+                                inactiveContentColor = colors.onSurfaceVariant,
+                                activeBorderColor = colors.primary,
+                                inactiveBorderColor = colors.outlineVariant,
+                            ),
+                            icon = {},
+                        ) {
+                            Text(
+                                text = confidenceLabel(value, strings),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
         }
+        val countSuffix = when {
+            question.kind == QuestionKind.MULTI_CHOICE && !isDontKnow && selections.isNotEmpty() ->
+                " (${selections.size})"
+            question.kind == QuestionKind.MULTI_PICK && !letTutorPick -> {
+                val total = selections.size + if (otherText.isNotBlank()) 1 else 0
+                if (total > 0) " ($total)" else ""
+            }
+            else -> ""
+        }
+        val buttonLabel = if (isUngradedPick) "Continue$countSuffix" else "Submit Answer$countSuffix"
         Button(
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onSubmit()
             },
-            enabled = hasAnswer && (isDontKnow || confidence != null),
+            enabled = hasAnswer && (isUngradedPick || isDontKnow || confidence != null),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
-            Text(strings.sessionSubmitAnswer)
+            Text(if (isUngradedPick) "${strings.continueLabel}$countSuffix" else "${strings.sessionSubmitAnswer}$countSuffix")
         }
     }
 }
@@ -1045,6 +1142,7 @@ private fun FocusConfidenceSubmitBar(
 @Composable
 private fun FocusCardBody(
     card: FocusCard,
+    running: Boolean,
     draftQuestionId: String?,
     draftAnswer: String,
     draftThinking: String,
@@ -1053,6 +1151,13 @@ private fun FocusCardBody(
     onThinkingChange: (String, String) -> Unit,
     onToggleAnsweredExpanded: (String) -> Unit,
     modifier: Modifier = Modifier,
+    draftSelections: Set<String> = emptySet(),
+    draftOtherText: String = "",
+    draftLetTutorPick: Boolean = false,
+    onToggleSelection: (String, String) -> Unit = { _, _ -> },
+    onToggleSelectAll: (String, List<String>) -> Unit = { _, _ -> },
+    onOtherTextChange: (String, String) -> Unit = { _, _ -> },
+    onLetTutorPickChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
     val strings = LocalStrings.current
@@ -1105,8 +1210,14 @@ private fun FocusCardBody(
                     val isCurrent = draftQuestionId == item.question.callId
                     val currentAnswer = if (isCurrent) draftAnswer else ""
                     val currentThinking = if (isCurrent) draftThinking else ""
-                    val choices = remember(item.question.callId, item.question.options) {
-                        optionsWithDontKnow(item.question.displayOptions())
+                    val currentSelections = if (isCurrent) draftSelections else emptySet()
+                    val currentOtherText = if (isCurrent) draftOtherText else ""
+                    val currentLetTutorPick = if (isCurrent) draftLetTutorPick else false
+                    val isDontKnow = item.question.kind != QuestionKind.PICK &&
+                        item.question.kind != QuestionKind.MULTI_PICK &&
+                        currentAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+                    val choices = remember(item.question.callId, item.question.kind, item.question.options) {
+                        item.question.displayOptions()
                     }
                     var showNoteField by remember(item.question.callId) {
                         mutableStateOf(currentThinking.isNotBlank())
@@ -1140,26 +1251,68 @@ private fun FocusCardBody(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.onSurface,
                             )
-                            if (choices.isNotEmpty()) {
-                                QuestionChoicesColumn(
-                                    choices = choices,
-                                    selectedAnswer = currentAnswer,
-                                    onOptionSelect = { option ->
-                                        onAnswerChange(item.question.callId, option)
-                                    },
-                                )
-                            } else {
-                                OutlinedTextField(
-                                    value = currentAnswer,
-                                    onValueChange = { value ->
-                                        onAnswerChange(item.question.callId, value)
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text(strings.sessionYourAnswerLabel) },
-                                    minLines = 2,
-                                    maxLines = 5,
-                                    shape = MaterialTheme.shapes.medium,
-                                )
+                            when (item.question.kind) {
+                                QuestionKind.CHOICE, QuestionKind.PICK -> {
+                                    QuestionChoicesColumn(
+                                        choices = choices,
+                                        selectedAnswer = currentAnswer,
+                                        onOptionSelect = { option ->
+                                            onAnswerChange(item.question.callId, option)
+                                        },
+                                    )
+                                }
+                                QuestionKind.MULTI_CHOICE -> {
+                                    MultiSelectChoicesColumn(
+                                        choices = choices,
+                                        selectedOptions = currentSelections,
+                                        dontKnowSelected = isDontKnow,
+                                        onToggleOption = { option ->
+                                            onToggleSelection(item.question.callId, option)
+                                        },
+                                        onDontKnowSelect = {
+                                            onAnswerChange(item.question.callId, TeacherTools.DONT_KNOW)
+                                        },
+                                    )
+                                }
+                                QuestionKind.MULTI_PICK -> {
+                                    MultiSelectChoicesColumn(
+                                        choices = choices,
+                                        selectedOptions = currentSelections,
+                                        dontKnowSelected = false,
+                                        onToggleOption = { option ->
+                                            onToggleSelection(item.question.callId, option)
+                                        },
+                                        onDontKnowSelect = {},
+                                    )
+                                    MultiPickExtras(
+                                        questionId = item.question.callId,
+                                        allOptions = item.question.options,
+                                        selectedOptions = currentSelections,
+                                        otherText = currentOtherText,
+                                        letTutorPick = currentLetTutorPick,
+                                        onToggleSelectAll = {
+                                            onToggleSelectAll(item.question.callId, item.question.options)
+                                        },
+                                        onOtherTextChange = { text ->
+                                            onOtherTextChange(item.question.callId, text)
+                                        },
+                                        onLetTutorPick = {
+                                            onLetTutorPickChange(item.question.callId, !currentLetTutorPick)
+                                        },
+                                    )
+                                }
+                                QuestionKind.WRITTEN -> {
+                                    WrittenQuestionInput(
+                                        answer = currentAnswer,
+                                        isDontKnow = isDontKnow,
+                                        onAnswerChange = { value ->
+                                            onAnswerChange(item.question.callId, value)
+                                        },
+                                        onDontKnowSelect = {
+                                            onAnswerChange(item.question.callId, TeacherTools.DONT_KNOW)
+                                        },
+                                    )
+                                }
                             }
                             if (!showNoteField) {
                                 Row(
@@ -1203,11 +1356,16 @@ private fun FocusCardBody(
                             explanation = card.precedingExplanation,
                         )
                     }
+                    val checkingWritten = running &&
+                        item.question.kind == QuestionKind.WRITTEN &&
+                        item.writtenGrade == null
                     AnsweredQuestionCard(
                         question = item.question,
                         answer = item.answer,
                         expanded = item.key in expandedAnsweredIds,
                         onToggleExpand = { onToggleAnsweredExpanded(item.key) },
+                        writtenGrade = item.writtenGrade,
+                        isCheckingAnswer = checkingWritten,
                     )
                 }
             }
@@ -1287,7 +1445,7 @@ internal fun AnswerVerdictHapticEffect(
     val latestGraded = remember(items) {
         items.asReversed()
             .filterIsInstance<TranscriptItem.Asked>()
-            .firstOrNull { it.answer?.correct != null }
+            .firstOrNull { it.answer?.correct != null || it.writtenGrade != null }
     }
     var seenGradedKey by remember(sessionKey) { mutableStateOf(latestGraded?.key) }
 
@@ -1295,7 +1453,8 @@ internal fun AnswerVerdictHapticEffect(
         val current = latestGraded ?: return@LaunchedEffect
         if (current.key != seenGradedKey) {
             seenGradedKey = current.key
-            val type = if (current.answer?.correct == true) {
+            val isRight = current.answer?.correct == true || current.writtenGrade?.verdict == AnswerVerdict.CORRECT
+            val type = if (isRight) {
                 HapticFeedbackType.LongPress
             } else {
                 HapticFeedbackType.TextHandleMove
