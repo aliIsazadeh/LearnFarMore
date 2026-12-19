@@ -41,6 +41,9 @@ import androidx.navigation.compose.rememberNavController
 import com.esum.learnfarmore.AppContainer
 import com.esum.learnfarmore.data.ProviderKind
 import com.esum.learnfarmore.data.SavedToken
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -58,6 +61,7 @@ private object StudyAndSyncSettingsRoute
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
+    val strings = LocalStrings.current
     val viewModel = viewModel { SettingsViewModel(container) }
     val state by viewModel.state.collectAsState()
     val sync by viewModel.sync.collectAsState()
@@ -73,10 +77,10 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val isHub = !isProviders && !isAppearance && !isStudyAndSync
 
     val title = when {
-        isProviders -> "AI Providers & Keys"
-        isAppearance -> "Appearance & Language"
-        isStudyAndSync -> "Study & Sync"
-        else -> "Settings"
+        isProviders -> strings.settingsProvidersTitle
+        isAppearance -> strings.settingsAppearanceTitle
+        isStudyAndSync -> strings.settingsStudyAndSyncTitle
+        else -> strings.settingsTitle
     }
 
     var editorOpen by rememberSaveable { mutableStateOf(false) }
@@ -84,7 +88,15 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val editingToken = editingTokenId?.let { id -> state.savedTokens.firstOrNull { it.id == id } }
 
     LaunchedEffect(state.savedCount) {
-        if (state.savedCount > 0) snackbar.showSnackbar(state.statusMessage.ifBlank { "Settings saved" })
+        if (state.savedCount > 0) {
+            val message = when (state.statusMessage) {
+                SettingsViewModel.SettingsStatusMessage.TOKEN_ADDED -> strings.settingsTokenAdded
+                SettingsViewModel.SettingsStatusMessage.PROVIDER_ADDED -> strings.settingsProviderAdded
+                SettingsViewModel.SettingsStatusMessage.PROVIDER_UPDATED -> strings.settingsProviderUpdated
+                SettingsViewModel.SettingsStatusMessage.SETTINGS_SAVED, null -> strings.settingsSavedMessage
+            }
+            snackbar.showSnackbar(message)
+        }
     }
 
     Scaffold(
@@ -114,7 +126,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                             }
                         },
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 actions = {
@@ -125,7 +137,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                                 editorOpen = true
                             },
                         ) {
-                            Text("+ Add")
+                            Text(strings.settingsAddAction)
                         }
                     }
                 },
@@ -235,23 +247,23 @@ internal fun SettingsSectionCard(
     }
 }
 
-internal fun tokenDisplayTitle(token: SavedToken): String =
-    token.label.trim().ifEmpty { providerLabel(token.provider) }
+internal fun tokenDisplayTitle(token: SavedToken, strings: AppStrings = StringsEn): String =
+    token.label.trim().ifEmpty { providerLabel(token.provider, strings) }
 
-internal fun tokenSubtitle(token: SavedToken): String =
-    if (token.label.isNotBlank()) "${providerLabel(token.provider)} • ${token.model}" else token.model
+internal fun tokenSubtitle(token: SavedToken, strings: AppStrings = StringsEn): String =
+    if (token.label.isNotBlank()) "${providerLabel(token.provider, strings)} • ${token.model}" else token.model
 
-internal fun tokenDetails(token: SavedToken): String =
-    listOf(token.keyHint.trim(), token.baseUrl.trim())
+internal fun isolateLtr(value: String): String =
+    if (value.isEmpty()) value else "\u2066$value\u2069"
+
+internal fun tokenDetails(token: SavedToken, strings: AppStrings = StringsEn): String =
+    listOf(isolateLtr(token.keyHint.trim()), isolateLtr(token.baseUrl.trim()))
         .filter { it.isNotEmpty() }
         .joinToString(" • ")
-        .ifEmpty { "Saved key" }
+        .ifEmpty { strings.settingsSavedKeyFallback }
 
-internal fun providerLabel(provider: ProviderKind): String = when (provider) {
-    ProviderKind.ANTHROPIC -> "Anthropic"
-    ProviderKind.OPENAI_COMPATIBLE -> "OpenAI-compatible"
-    ProviderKind.GROK -> "Grok"
-}
+internal fun providerLabel(provider: ProviderKind, strings: AppStrings = StringsEn): String =
+    strings.providerLabel(provider)
 
 internal fun fastModelPlaceholder(provider: ProviderKind): String = when (provider) {
     ProviderKind.ANTHROPIC -> "claude-haiku-4-5"
@@ -259,9 +271,5 @@ internal fun fastModelPlaceholder(provider: ProviderKind): String = when (provid
     ProviderKind.GROK -> "grok-3-mini"
 }
 
-internal fun endpointHint(provider: ProviderKind): String = when (provider) {
-    ProviderKind.ANTHROPIC -> "Leave empty for api.anthropic.com."
-    ProviderKind.OPENAI_COMPATIBLE ->
-        "Leave empty for api.openai.com, or enter any compatible HTTPS base URL such as https://openrouter.ai/api/v1."
-    ProviderKind.GROK -> "Leave empty for api.x.ai."
-}
+internal fun endpointHint(provider: ProviderKind, strings: AppStrings = StringsEn): String =
+    strings.endpointHint(provider)

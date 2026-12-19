@@ -72,6 +72,8 @@ import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.ui.components.LearnFarMoreLoadingIndicator
 import com.esum.learnfarmore.ui.components.RichText
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.displayAnswerOption
 import com.esum.learnfarmore.ui.session.AnswerFeedback
 import com.esum.learnfarmore.ui.session.AnswerFeedbackBanner
 import com.esum.learnfarmore.ui.session.answerFeedback
@@ -125,6 +127,7 @@ fun GraphAddedBanner(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val tertiary = colors.tertiary
     Surface(
         modifier = modifier,
@@ -142,7 +145,7 @@ fun GraphAddedBanner(
                     .background(tertiary, CircleShape),
             )
             Text(
-                text = "Added to graph: $statement",
+                text = strings.sessionAddedToGraph(statement),
                 style = MaterialTheme.typography.labelSmall,
                 color = tertiary,
                 maxLines = 2,
@@ -168,7 +171,10 @@ fun AnsweredQuestionCard(
     isCheckingAnswer: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val feedback = remember(question, answer, writtenGrade) { answerFeedback(question, answer, writtenGrade) }
+    val strings = LocalStrings.current
+    val feedback = remember(question, answer, writtenGrade, strings) {
+        answerFeedback(question, answer, writtenGrade, strings)
+    }
     val choices = remember(question.callId, question.kind, question.options) {
         question.displayOptions()
     }
@@ -214,11 +220,11 @@ fun AnsweredQuestionCard(
                 val badgeText = when {
                     question.kind == QuestionKind.PICK -> "YOUR PICK"
                     question.kind == QuestionKind.MULTI_PICK -> "YOUR PICKS"
-                    isCheckingAnswer -> "${purposeLabel(question.purpose).uppercase()} · CHECKING…"
-                    feedback?.verdict == AnswerVerdict.CORRECT -> "${purposeLabel(question.purpose).uppercase()} · CORRECT"
-                    feedback?.verdict == AnswerVerdict.PARTIAL -> "${purposeLabel(question.purpose).uppercase()} · PARTIALLY RIGHT"
-                    feedback?.verdict == AnswerVerdict.INCORRECT -> "${purposeLabel(question.purpose).uppercase()} · NOT QUITE"
-                    else -> purposeLabel(question.purpose).uppercase()
+                    isCheckingAnswer -> "${purposeLabel(question.purpose, strings).uppercase()} · CHECKING…"
+                    feedback?.verdict == AnswerVerdict.CORRECT -> "${purposeLabel(question.purpose, strings).uppercase()} · ${strings.sessionCorrectUpper}"
+                    feedback?.verdict == AnswerVerdict.PARTIAL -> "${purposeLabel(question.purpose, strings).uppercase()} · PARTIALLY RIGHT"
+                    feedback?.verdict == AnswerVerdict.INCORRECT -> "${purposeLabel(question.purpose, strings).uppercase()} · ${strings.sessionNotQuiteUpper}"
+                    else -> purposeLabel(question.purpose, strings).uppercase()
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
@@ -247,7 +253,7 @@ fun AnsweredQuestionCard(
                 if (!isUngradedPick) {
                     answer.confidence?.let { confidence ->
                         Text(
-                            text = confidenceLabel(confidence),
+                            text = confidenceLabel(confidence, strings),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -499,7 +505,6 @@ fun AnsweredQuestionCard(
                         }
                     }
                 }
-
                 QuestionKind.WRITTEN -> {
                     WrittenAnswerBubble(answer.answer)
                     if (isCheckingAnswer) {
@@ -545,13 +550,13 @@ fun AnsweredQuestionCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "Your reasoning",
+                            text = strings.sessionYourReasoning,
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.primary,
                         )
                         Icon(
                             imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (expanded) "Collapse details" else "Expand details",
+                            contentDescription = if (expanded) strings.sessionCollapseDetails else strings.sessionExpandDetails,
                             tint = colors.primary,
                             modifier = Modifier.size(16.dp),
                         )
@@ -600,6 +605,7 @@ fun ActiveQuestionCard(
     onLetTutorPickChange: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     val choices = remember(question.callId, question.kind, question.options) {
         question.displayOptions()
@@ -627,7 +633,7 @@ fun ActiveQuestionCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = purposeLabel(question.purpose).uppercase(),
+                text = purposeLabel(question.purpose, strings).uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.primary,
             )
@@ -698,7 +704,7 @@ fun ActiveQuestionCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Add a note (optional)",
+                        text = strings.sessionAddNoteOptional,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant,
                     )
@@ -708,7 +714,7 @@ fun ActiveQuestionCard(
                     value = draftThinking,
                     onValueChange = onThinkingChange,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Think out loud (optional)") },
+                    label = { Text(strings.sessionThinkOutLoudOptional) },
                     maxLines = 4,
                     shape = MaterialTheme.shapes.medium,
                 )
@@ -723,7 +729,7 @@ fun ActiveQuestionCard(
                     if (!isUngradedPick) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "How sure are you?",
+                                text = strings.sessionHowSureAreYou,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.onSurfaceVariant,
                             )
@@ -756,7 +762,7 @@ fun ActiveQuestionCard(
                                         icon = {},
                                     ) {
                                         Text(
-                                            text = confidenceLabel(value),
+                                            text = confidenceLabel(value, strings),
                                             style = MaterialTheme.typography.labelMedium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -787,7 +793,7 @@ fun ActiveQuestionCard(
                             .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        Text(buttonLabel)
+                        Text(if (isUngradedPick) "${strings.continueLabel}$countSuffix" else "${strings.sessionSubmitAnswer}$countSuffix")
                     }
                 }
             }
@@ -801,7 +807,7 @@ fun ActiveQuestionCard(
                     QuestionKind.CHOICE, QuestionKind.PICK -> "Select an option to continue"
                 }
                 Text(
-                    text = promptHint,
+                    text = if (question.kind == QuestionKind.CHOICE || question.kind == QuestionKind.PICK) strings.sessionSelectOptionToContinue else promptHint,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -1077,6 +1083,7 @@ internal fun InlineWhyCallout(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -1094,7 +1101,7 @@ internal fun InlineWhyCallout(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "WHY",
+                    text = strings.sessionWhyUpper,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.primary,
                 )
@@ -1116,6 +1123,7 @@ internal fun QuestionChoicesColumn(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     val regularChoices = choices.filter { it != TeacherTools.DONT_KNOW }
     val hasDontKnow = TeacherTools.DONT_KNOW in choices
@@ -1181,7 +1189,7 @@ internal fun QuestionChoicesColumn(
                 border = if (selected) BorderStroke(1.5.dp, colors.secondary) else null,
             ) {
                 Text(
-                    text = TeacherTools.DONT_KNOW,
+                    text = strings.dontKnowOption,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,

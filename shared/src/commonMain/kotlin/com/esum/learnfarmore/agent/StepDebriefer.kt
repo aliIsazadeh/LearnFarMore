@@ -1,5 +1,6 @@
 package com.esum.learnfarmore.agent
 
+import com.esum.learnfarmore.data.AppLanguage
 import com.esum.learnfarmore.domain.Knowledge
 import com.esum.learnfarmore.domain.LhMessage
 import com.esum.learnfarmore.domain.Session
@@ -12,12 +13,17 @@ import kotlin.math.roundToInt
 /** Produces a focused AI debrief for one closed [StepRun], separate from the teacher's full chat. */
 class StepDebriefer(private val client: ModelClient) {
 
-    suspend fun debrief(session: Session, run: StepRun, stats: StepStats): StepDebriefResult {
+    suspend fun debrief(
+        session: Session,
+        run: StepRun,
+        stats: StepStats,
+        language: AppLanguage = AppLanguage.ENGLISH,
+    ): StepDebriefResult {
         val stepTitle = session.plan.firstOrNull { it.id == run.stepId }?.title ?: run.stepTitle.ifBlank { run.stepId }
         val messages = mutableListOf<LhMessage>(
             LhMessage.User(userPrompt(session, run, stepTitle, stats)),
         )
-        val prompt = PromptParts(stable = SYSTEM)
+        val prompt = PromptParts(stable = SYSTEM, dynamic = languageInstruction(language))
         val tools = listOf(TeacherTools.recordStepDebriefSpec)
         var reply = client.complete(prompt, messages, tools)
         var usage = SessionUsage() + reply.usage

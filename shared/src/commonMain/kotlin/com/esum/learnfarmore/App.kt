@@ -8,6 +8,7 @@ import com.esum.learnfarmore.ui.components.LearnFarMoreLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -23,6 +26,8 @@ import androidx.navigation.toRoute
 import com.esum.learnfarmore.data.ThemeMode
 import com.esum.learnfarmore.ui.graph.GraphScreen
 import com.esum.learnfarmore.ui.home.HomeScreen
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.stringsFor
 import com.esum.learnfarmore.ui.onboarding.OnboardingScreen
 import com.esum.learnfarmore.ui.onboarding.shouldShowOnboarding
 import com.esum.learnfarmore.ui.session.SessionScreen
@@ -54,39 +59,47 @@ fun App(container: AppContainer) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    LearnFarMoreTheme(
-        darkTheme = darkTheme,
-        fontScale = settings.fontSize.scale,
-        themeStyle = settings.themeStyle,
-        normalAccentColor = settings.normalAccentColor,
+    val layoutDirection = if (settings.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val strings = stringsFor(settings.language)
+    CompositionLocalProvider(
+        LocalLayoutDirection provides layoutDirection,
+        LocalStrings provides strings,
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
+        LearnFarMoreTheme(
+            darkTheme = darkTheme,
+            fontScale = settings.fontSize.scale,
+            themeStyle = settings.themeStyle,
+            normalAccentColor = settings.normalAccentColor,
+            language = settings.language,
         ) {
-            var ready by remember { mutableStateOf(false) }
-            var onboarding by remember { mutableStateOf(false) }
-            var openSettings by remember { mutableStateOf(false) }
-            LaunchedEffect(container) {
-                container.load()
-                val settings = container.settings.settings.value
-                onboarding = shouldShowOnboarding(
-                    requiresApiKey = settings.requiresApiKey(),
-                    hasStoredKey = !container.settings.activeApiKey().isNullOrBlank(),
-                    sessionCount = container.sessions.sessions.value.size,
-                )
-                ready = true
-            }
-            if (ready && onboarding) {
-                OnboardingScreen { toSettings ->
-                    openSettings = toSettings
-                    onboarding = false
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                var ready by remember { mutableStateOf(false) }
+                var onboarding by remember { mutableStateOf(false) }
+                var openSettings by remember { mutableStateOf(false) }
+                LaunchedEffect(container) {
+                    container.load()
+                    val settings = container.settings.settings.value
+                    onboarding = shouldShowOnboarding(
+                        requiresApiKey = settings.requiresApiKey(),
+                        hasStoredKey = !container.settings.activeApiKey().isNullOrBlank(),
+                        sessionCount = container.sessions.sessions.value.size,
+                    )
+                    ready = true
                 }
-            } else if (ready) {
-                AppNavigation(container, openSettings)
-            } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    LearnFarMoreLoadingIndicator(size = 50.dp)
+                if (ready && onboarding) {
+                    OnboardingScreen { toSettings ->
+                        openSettings = toSettings
+                        onboarding = false
+                    }
+                } else if (ready) {
+                    AppNavigation(container, openSettings)
+                } else {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        LearnFarMoreLoadingIndicator(size = 50.dp)
+                    }
                 }
             }
         }

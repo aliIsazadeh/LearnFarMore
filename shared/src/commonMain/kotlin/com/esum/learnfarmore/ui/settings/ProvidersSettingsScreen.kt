@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.data.SavedToken
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 
 @Composable
 internal fun ProvidersSettingsScreen(
@@ -49,6 +50,7 @@ internal fun ProvidersSettingsScreen(
     onDeleteToken: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     var pendingDeleteToken by remember { mutableStateOf<SavedToken?>(null) }
 
     Column(
@@ -59,7 +61,7 @@ internal fun ProvidersSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "Tap any saved profile to switch providers immediately. Each profile keeps its own API key, model, fast model, and endpoint.",
+            text = strings.providersHint,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -75,12 +77,12 @@ internal fun ProvidersSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "No providers saved yet",
+                        text = strings.providersEmptyTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Add an Anthropic, OpenAI-compatible, or Grok profile to start learning.",
+                        text = strings.providersEmptyBody,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -92,7 +94,7 @@ internal fun ProvidersSettingsScreen(
 
             if (activeToken != null) {
                 Text(
-                    text = "ACTIVE PROFILE",
+                    text = strings.providersActiveProfile,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -107,7 +109,7 @@ internal fun ProvidersSettingsScreen(
 
             if (otherTokens.isNotEmpty()) {
                 Text(
-                    text = "SAVED PROFILES",
+                    text = strings.providersSavedProfiles,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -138,17 +140,17 @@ internal fun ProvidersSettingsScreen(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(8.dp))
-            Text("Add Provider", style = MaterialTheme.typography.labelLarge)
+            Text(strings.providersAddButton, style = MaterialTheme.typography.labelLarge)
         }
     }
 
     pendingDeleteToken?.let { token ->
         AlertDialog(
             onDismissRequest = { pendingDeleteToken = null },
-            title = { Text("Remove provider profile?") },
+            title = { Text(strings.providersRemoveTitle) },
             text = {
-                val hintPart = token.keyHint.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                Text("Remove ${tokenDisplayTitle(token)}$hintPart? Your other saved profiles will stay untouched.")
+                val hintPart = token.keyHint.takeIf { it.isNotBlank() }?.let { " (${isolateLtr(it)})" }.orEmpty()
+                Text(strings.providersRemoveBody("${tokenDisplayTitle(token, strings)}$hintPart"))
             },
             confirmButton = {
                 TextButton(
@@ -157,12 +159,12 @@ internal fun ProvidersSettingsScreen(
                         pendingDeleteToken = null
                     },
                 ) {
-                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                    Text(strings.remove, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteToken = null }) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
             },
         )
@@ -177,6 +179,7 @@ private fun ProviderProfileCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     Card(
         onClick = onSelect,
         shape = MaterialTheme.shapes.medium,
@@ -208,7 +211,7 @@ private fun ProviderProfileCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = tokenDisplayTitle(token),
+                        text = tokenDisplayTitle(token, strings),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -224,7 +227,7 @@ private fun ProviderProfileCard(
                         },
                     ) {
                         Text(
-                            text = providerLabel(token.provider),
+                            text = providerLabel(token.provider, strings),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -234,8 +237,8 @@ private fun ProviderProfileCard(
                 val modelLine = buildString {
                     append(token.model)
                     if (token.fastModel.isNotBlank()) {
-                        append(" · Fast: ")
-                        append(token.fastModel)
+                        append(" · ")
+                        append(strings.providersFastModelPrefix(token.fastModel))
                     }
                 }
                 Text(
@@ -246,7 +249,7 @@ private fun ProviderProfileCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = tokenDetails(token),
+                    text = tokenDetails(token, strings),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -256,14 +259,14 @@ private fun ProviderProfileCard(
             IconButton(onClick = onEdit) {
                 Icon(
                     imageVector = Icons.Default.Edit,
-                    contentDescription = "Edit provider",
+                    contentDescription = strings.providersEditContentDesc,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(onClick = onDelete) {
                 Icon(
                     imageVector = Icons.Default.Delete,
-                    contentDescription = "Remove provider",
+                    contentDescription = strings.providersRemoveContentDesc,
                     tint = MaterialTheme.colorScheme.error,
                 )
             }

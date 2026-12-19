@@ -21,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -37,10 +38,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.data.ProviderKind
 import com.esum.learnfarmore.data.SavedToken
 import com.esum.learnfarmore.data.requiresApiKey
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -57,6 +60,7 @@ internal fun ProviderEditorSheet(
         apiKey: String,
     ) -> Unit,
 ) {
+    val strings = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var provider by rememberSaveable(editingToken?.id) { mutableStateOf(editingToken?.provider ?: ProviderKind.ANTHROPIC) }
     var label by rememberSaveable(editingToken?.id) { mutableStateOf(editingToken?.label.orEmpty()) }
@@ -89,7 +93,7 @@ internal fun ProviderEditorSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = if (isEditing) "Edit Provider" else "Add Provider",
+                text = if (isEditing) strings.providerEditorEditTitle else strings.providerEditorAddTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -109,7 +113,7 @@ internal fun ProviderEditorSheet(
                                 model = entry.defaultModel
                             }
                         },
-                        label = { Text(providerLabel(entry)) },
+                        label = { Text(providerLabel(entry, strings)) },
                         leadingIcon = if (selected) {
                             {
                                 Icon(
@@ -130,12 +134,14 @@ internal fun ProviderEditorSheet(
                 }
             }
 
+            val ltrInputStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
+
             OutlinedTextField(
                 value = label,
                 onValueChange = { label = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Profile name (optional)") },
-                placeholder = { Text("e.g. Work Anthropic, Local Ollama") },
+                label = { Text(strings.providerEditorProfileNameLabel) },
+                placeholder = { Text(strings.providerEditorProfileNamePlaceholder) },
                 singleLine = true,
             )
 
@@ -143,22 +149,23 @@ internal fun ProviderEditorSheet(
                 value = apiKey,
                 onValueChange = { apiKey = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("API key") },
+                textStyle = ltrInputStyle,
+                label = { Text(strings.providerEditorApiKeyLabel) },
                 placeholder = {
                     Text(
                         when {
-                            hasExistingKey -> "Leave blank to keep existing key"
-                            !needsKey -> "Optional for local OpenAI-compatible server"
-                            else -> "Paste your API key"
+                            hasExistingKey -> strings.providerEditorApiKeyKeepPlaceholder
+                            !needsKey -> strings.providerEditorApiKeyOptionalPlaceholder
+                            else -> strings.providerEditorApiKeyPastePlaceholder
                         },
                     )
                 },
                 supportingText = {
                     Text(
                         if (editingToken != null && editingToken.keyHint.isNotBlank()) {
-                            "Current key: ${editingToken.keyHint} · Stored encrypted on this device."
+                            strings.providerEditorCurrentKeyHint(isolateLtr(editingToken.keyHint))
                         } else {
-                            "Stored encrypted locally on this device."
+                            strings.providerEditorEncryptedHint
                         },
                     )
                 },
@@ -166,7 +173,7 @@ internal fun ProviderEditorSheet(
                 visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     TextButton(onClick = { showApiKey = !showApiKey }) {
-                        Text(if (showApiKey) "Hide" else "Show")
+                        Text(if (showApiKey) strings.hide else strings.show)
                     }
                 },
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
@@ -176,7 +183,8 @@ internal fun ProviderEditorSheet(
                 value = model,
                 onValueChange = { model = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Model") },
+                textStyle = ltrInputStyle,
+                label = { Text(strings.providerEditorModelLabel) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
             )
@@ -185,10 +193,11 @@ internal fun ProviderEditorSheet(
                 value = fastModel,
                 onValueChange = { fastModel = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Fast model (optional)") },
+                textStyle = ltrInputStyle,
+                label = { Text(strings.providerEditorFastModelLabel) },
                 placeholder = { Text(fastModelPlaceholder(provider)) },
                 supportingText = {
-                    Text("Used for debriefs, knowledge extraction, and compaction. Leave blank to use the main model.")
+                    Text(strings.providerEditorFastModelSupporting)
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
@@ -198,8 +207,9 @@ internal fun ProviderEditorSheet(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Endpoint (optional)") },
-                supportingText = { Text(endpointHint(provider)) },
+                textStyle = ltrInputStyle,
+                label = { Text(strings.providerEditorEndpointLabel) },
+                supportingText = { Text(endpointHint(provider, strings)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
             )
@@ -214,7 +224,10 @@ internal fun ProviderEditorSheet(
                     .height(52.dp),
                 shape = MaterialTheme.shapes.medium,
             ) {
-                Text(if (isEditing) "Save Changes" else "Save Provider", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    if (isEditing) strings.providerEditorSaveChanges else strings.providerEditorSaveProvider,
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }

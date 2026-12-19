@@ -201,7 +201,7 @@ class SettingsViewModelTest {
         )
         assertEquals("OpenRouter", tokenDisplayTitle(labeled))
         assertEquals("OpenAI-compatible • openai/gpt-5", tokenSubtitle(labeled))
-        assertEquals("••••4444 • https://openrouter.ai/api/v1", tokenDetails(labeled))
+        assertEquals("\u2066••••4444\u2069 • \u2066https://openrouter.ai/api/v1\u2069", tokenDetails(labeled))
 
         val unlabeled = SavedToken(
             id = "2",
@@ -211,7 +211,7 @@ class SettingsViewModelTest {
         )
         assertEquals("Grok", tokenDisplayTitle(unlabeled))
         assertEquals("grok-4.7", tokenSubtitle(unlabeled))
-        assertEquals("••••9999", tokenDetails(unlabeled))
+        assertEquals("\u2066••••9999\u2069", tokenDetails(unlabeled))
     }
 
     @Test
@@ -308,7 +308,7 @@ class SettingsViewModelTest {
 
         vm.setFastModel("  claude-haiku-updated  ")
         vm.save()
-        vm.state.first { it.statusMessage == "Settings saved" }
+        vm.state.first { it.statusMessage == SettingsViewModel.SettingsStatusMessage.SETTINGS_SAVED }
         assertEquals("claude-haiku-updated", container.settings.settings.value.fastModel)
     }
 
@@ -437,6 +437,28 @@ class SettingsViewModelTest {
         assertEquals(null, cleared.activeTokenId)
         assertEquals("", cleared.baseUrl)
         assertEquals(ProviderKind.ANTHROPIC, cleared.provider)
+    }
+
+    @Test
+    fun appLanguageDefinesTenLanguagesWithRtlAndEnglishNameMetadata() {
+        val entries = AppLanguage.entries
+        assertEquals(10, entries.size)
+
+        val rtlLanguages = setOf(AppLanguage.PERSIAN, AppLanguage.ARABIC)
+        assertTrue(AppLanguage.PERSIAN.isRtl)
+        assertTrue(AppLanguage.ARABIC.isRtl)
+        entries.filterNot { it in rtlLanguages }.forEach { language ->
+            assertFalse(language.isRtl, "Expected ${language.name} not to be RTL")
+        }
+
+        assertEquals("en", AppLanguage.ENGLISH.code)
+        assertEquals("fa", AppLanguage.PERSIAN.code)
+        assertEquals("ko", AppLanguage.KOREAN.code)
+
+        entries.forEach { language ->
+            assertTrue(language.englishName.isNotBlank(), "Expected non-blank englishName for ${language.name}")
+            assertTrue(language.displayName.isNotBlank(), "Expected non-blank displayName for ${language.name}")
+        }
     }
 
     @Test

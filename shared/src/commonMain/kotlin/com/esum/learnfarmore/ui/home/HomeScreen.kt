@@ -67,6 +67,9 @@ import com.esum.learnfarmore.agent.newPracticeSession
 import com.esum.learnfarmore.agent.newSession
 import com.esum.learnfarmore.agent.practiceTargets
 import com.esum.learnfarmore.ui.components.LearnFarMoreLogoMark
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.SessionKind
 import com.esum.learnfarmore.domain.StepStatus
@@ -74,11 +77,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
-
-private val EXAMPLE_GOALS = listOf(
-    "Why does ice float?",
-    "How do AVL rotations work?",
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +86,7 @@ fun HomeScreen(
     onOpenGraph: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     val sessions by container.sessions.sessions.collectAsState()
     val graph by container.graph.graph.collectAsState()
     val settings by container.settings.settings.collectAsState()
@@ -131,7 +130,7 @@ fun HomeScreen(
                     ) {
                         LearnFarMoreLogoMark(size = 24.dp)
                         Text(
-                            text = "LearnFarMore",
+                            text = strings.appName,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -165,7 +164,7 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp),
                         ) {
                             Text(
-                                text = "Practice",
+                                text = strings.homePractice,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -177,14 +176,14 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
                         Text(
-                            text = "Graph",
+                            text = strings.homeGraph,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                        Icon(Icons.Default.Settings, contentDescription = strings.settings)
                     }
                 },
             )
@@ -196,7 +195,7 @@ fun HomeScreen(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("New session") },
+                    text = { Text(strings.homeNewSession) },
                 )
             }
         },
@@ -238,14 +237,14 @@ fun HomeScreen(
             if (sessions.isEmpty()) {
                 item { EmptyState(onStartSession = { showNewSession = true }) }
             } else {
-                item { ProgressCard(progress.line()) }
+                item { ProgressCard(progress.line(strings)) }
                 item { SessionsHeader(count = sessions.size) }
                 item {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search sessions") },
+                        placeholder = { Text(strings.homeSearchSessions) },
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
                     )
@@ -253,7 +252,7 @@ fun HomeScreen(
                 if (visible.isEmpty()) {
                     item {
                         Text(
-                            text = "No sessions match \"${query.trim()}\".",
+                            text = strings.homeNoMatchingSessions(query.trim()),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -262,7 +261,7 @@ fun HomeScreen(
                 items(visible, key = { it.id }) { session ->
                     SessionRow(
                         session = session,
-                        lastActivity = lastActivityLabel(session.updatedAt, now),
+                        lastActivity = lastActivityLabel(session.updatedAt, now, strings),
                         onClick = { onOpenSession(session.id) },
                         onDelete = { pendingDelete = session },
                     )
@@ -291,18 +290,18 @@ fun HomeScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            title = { Text("Delete session?") },
-            text = { Text("The conversation is removed. Ideas it added stay in your knowledge graph.") },
+            title = { Text(strings.homeDeleteSessionTitle) },
+            text = { Text(strings.homeDeleteSessionBody) },
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null
                     scope.launch { container.sessions.delete(session.id) }
                 }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(strings.delete, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDelete = null }) { Text(strings.cancel) }
             },
         )
     }
@@ -310,6 +309,7 @@ fun HomeScreen(
 
 @Composable
 private fun SetupCard(onOpenSettings: () -> Unit) {
+    val strings = LocalStrings.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -329,7 +329,7 @@ private fun SetupCard(onOpenSettings: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Connect a model",
+                    text = strings.homeSetupTitle,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -341,14 +341,14 @@ private fun SetupCard(onOpenSettings: () -> Unit) {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
                     Text(
-                        text = "Setup needed",
+                        text = strings.homeSetupBadge,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
             Text(
-                text = "LearnFarMore uses your own API key. It's stored encrypted on this device and sent only to your provider.",
+                text = strings.homeSetupBody,
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(
@@ -359,7 +359,7 @@ private fun SetupCard(onOpenSettings: () -> Unit) {
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
-                Text("Open settings")
+                Text(strings.openSettings)
             }
         }
     }
@@ -367,6 +367,7 @@ private fun SetupCard(onOpenSettings: () -> Unit) {
 
 @Composable
 private fun EmptyState(onStartSession: () -> Unit) {
+    val strings = LocalStrings.current
     Card(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         shape = MaterialTheme.shapes.medium,
@@ -381,12 +382,11 @@ private fun EmptyState(onStartSession: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "What do you want to understand?",
+                text = strings.homeEmptyTitle,
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                text = "Start a session with a goal. The teacher first finds where your understanding ends, plans the shortest " +
-                    "route, then teaches one reasoning step at a time and checks each one. What you learn is kept in your knowledge graph.",
+                text = strings.homeEmptyBody,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -402,7 +402,7 @@ private fun EmptyState(onStartSession: () -> Unit) {
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Start your first session", style = MaterialTheme.typography.labelLarge)
+                Text(strings.homeEmptyStartButton, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -425,13 +425,14 @@ private fun ProgressCard(line: String) {
 
 @Composable
 private fun SessionsHeader(count: Int) {
+    val strings = LocalStrings.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "Your Study Sessions",
+            text = strings.homeSessionsHeader,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -456,15 +457,18 @@ private fun SessionRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val status = sessionStatusLabel(session)
+    val strings = LocalStrings.current
+    val isCompleted = session.plan.isNotEmpty() && session.plan.all { it.status == StepStatus.DONE }
+    val isInProgress = !isCompleted && session.plan.isNotEmpty()
+    val status = sessionStatusLabel(session, strings)
     val progressFraction = sessionProgressFraction(session)
-    val (pillContainer, pillContent, dotColor) = when (status) {
-        "Completed" -> Triple(
+    val (pillContainer, pillContent, dotColor) = when {
+        isCompleted -> Triple(
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
             MaterialTheme.colorScheme.tertiary,
         )
-        "In Progress" -> Triple(
+        isInProgress -> Triple(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
             MaterialTheme.colorScheme.primary,
@@ -522,7 +526,7 @@ private fun SessionRow(
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete session",
+                        contentDescription = strings.homeDeleteSessionContentDesc,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -546,7 +550,7 @@ private fun SessionRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${progressLabel(session)} · $lastActivity",
+                        text = "${progressLabel(session, strings)} · $lastActivity",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -561,7 +565,7 @@ private fun SessionRow(
                             MaterialTheme.colorScheme.primary
                         }
                         Text(
-                            text = "$percent%",
+                            text = strings.percentFormatted(percent),
                             style = MaterialTheme.typography.labelMedium,
                             color = accentColor,
                         )
@@ -597,6 +601,7 @@ private fun NewSessionSheet(
     onDismiss: () -> Unit,
     onStart: (String) -> Unit,
 ) {
+    val strings = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var goal by rememberSaveable { mutableStateOf("") }
 
@@ -617,7 +622,7 @@ private fun NewSessionSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "New study session",
+                text = strings.homeNewSessionSheetTitle,
                 style = MaterialTheme.typography.headlineSmall,
             )
 
@@ -625,8 +630,8 @@ private fun NewSessionSheet(
                 value = goal,
                 onValueChange = { goal = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("What do you want to understand?") },
-                placeholder = { Text("e.g. Why does ice float?") },
+                label = { Text(strings.homeNewSessionGoalLabel) },
+                placeholder = { Text(strings.homeNewSessionGoalPlaceholder) },
                 minLines = 2,
                 shape = MaterialTheme.shapes.medium,
             )
@@ -635,7 +640,7 @@ private fun NewSessionSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                EXAMPLE_GOALS.forEach { example ->
+                strings.homeExampleGoals.forEach { example ->
                     SuggestionChip(
                         onClick = { goal = example },
                         label = { Text(example, style = MaterialTheme.typography.labelMedium) },
@@ -660,13 +665,13 @@ private fun NewSessionSheet(
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
-                    Text("Start Session", style = MaterialTheme.typography.labelLarge)
+                    Text(strings.homeStartSession, style = MaterialTheme.typography.labelLarge)
                 }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
             }
         }
@@ -678,6 +683,7 @@ private fun DueForReviewCard(
     dueCount: Int,
     onReviewNow: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -697,11 +703,11 @@ private fun DueForReviewCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Due for review",
+                    text = strings.homeDueForReviewTitle,
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = dueReviewLabel(dueCount),
+                    text = dueReviewLabel(dueCount, strings),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -713,24 +719,24 @@ private fun DueForReviewCard(
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
-                Text("Review now")
+                Text(strings.homeReviewNow)
             }
         }
     }
 }
 
-internal fun progressLabel(session: Session): String = when {
-    session.kind == SessionKind.PRACTICE -> "Practice session"
+internal fun progressLabel(session: Session, strings: AppStrings = StringsEn): String = when {
+    session.kind == SessionKind.PRACTICE -> strings.progressPracticeSession
     session.plan.isNotEmpty() && session.plan.all { it.status == StepStatus.DONE } ->
-        "${session.plan.size} of ${session.plan.size} steps done"
+        strings.progressAllStepsDone(session.plan.size)
     session.plan.isNotEmpty() -> {
         val current = session.currentStep()
         val index = if (current != null) session.plan.indexOfFirst { it.id == current.id } else -1
         val stepNumber = if (index >= 0) index + 1 else (session.plan.count { it.status == StepStatus.DONE } + 1).coerceAtMost(session.plan.size)
-        "Step $stepNumber of ${session.plan.size}"
+        strings.progressStepOfTotal(stepNumber, session.plan.size)
     }
-    session.messages.size <= 1 -> "Not started"
-    else -> "Finding your starting point"
+    session.messages.size <= 1 -> strings.progressNotStarted
+    else -> strings.progressFindingStartingPoint
 }
 
 internal fun sessionProgressFraction(session: Session): Float? {
@@ -739,9 +745,9 @@ internal fun sessionProgressFraction(session: Session): Float? {
     return done.toFloat() / session.plan.size.toFloat()
 }
 
-internal fun sessionStatusLabel(session: Session): String = when {
-    session.plan.isNotEmpty() && session.plan.all { it.status == StepStatus.DONE } -> "Completed"
-    session.plan.isNotEmpty() -> "In Progress"
-    session.messages.size <= 1 -> "Not Started"
-    else -> "Forming Inquiry"
+internal fun sessionStatusLabel(session: Session, strings: AppStrings = StringsEn): String = when {
+    session.plan.isNotEmpty() && session.plan.all { it.status == StepStatus.DONE } -> strings.sessionStatusCompleted
+    session.plan.isNotEmpty() -> strings.sessionStatusInProgress
+    session.messages.size <= 1 -> strings.sessionStatusNotStarted
+    else -> strings.sessionStatusFormingInquiry
 }

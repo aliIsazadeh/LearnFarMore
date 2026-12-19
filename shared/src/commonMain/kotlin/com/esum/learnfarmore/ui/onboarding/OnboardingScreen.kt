@@ -26,23 +26,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 
 internal data class OnboardingPage(val title: String, val body: String)
 
-internal val onboardingPages = listOf(
-    OnboardingPage(
-        "Learn by being questioned",
-        "Name what you want to understand. The teacher first probes what you already know, then teaches through questions. Rate each answer's confidence so shaky ideas get practiced.",
-    ),
-    OnboardingPage(
-        "Bring your own API key",
-        "Add a key from your model provider in Settings. It's stored encrypted on this device and sent only to that provider.",
-    ),
-    OnboardingPage(
-        "Your data stays on this device",
-        "Sessions and your knowledge graph are saved locally. They leave the device only if you turn on GitHub sync, and model calls go only to your provider.",
-    ),
+internal fun onboardingPages(strings: AppStrings = StringsEn): List<OnboardingPage> = listOf(
+    OnboardingPage(strings.onboardingPage1Title, strings.onboardingPage1Body),
+    OnboardingPage(strings.onboardingPage2Title, strings.onboardingPage2Body),
+    OnboardingPage(strings.onboardingPage3Title, strings.onboardingPage3Body),
 )
+
+internal val onboardingPages: List<OnboardingPage> get() = onboardingPages(StringsEn)
 
 /** First run only: a key is needed, none is stored, and the learner has no sessions yet. */
 fun shouldShowOnboarding(requiresApiKey: Boolean, hasStoredKey: Boolean, sessionCount: Int): Boolean =
@@ -51,6 +47,8 @@ fun shouldShowOnboarding(requiresApiKey: Boolean, hasStoredKey: Boolean, session
 /** [onFinish] receives true when the learner wants to go straight to Settings to add a key. */
 @Composable
 fun OnboardingScreen(onFinish: (openSettings: Boolean) -> Unit) {
+    val strings = LocalStrings.current
+    val onboardingPages = onboardingPages(strings)
     var index by rememberSaveable { mutableIntStateOf(0) }
     val page = onboardingPages[index]
     val last = index == onboardingPages.lastIndex
@@ -59,7 +57,7 @@ fun OnboardingScreen(onFinish: (openSettings: Boolean) -> Unit) {
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { onFinish(false) }) { Text("Skip") }
+            TextButton(onClick = { onFinish(false) }) { Text(strings.onboardingSkip) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(page.title, style = MaterialTheme.typography.headlineMedium)
@@ -80,8 +78,8 @@ fun OnboardingScreen(onFinish: (openSettings: Boolean) -> Unit) {
             Button(
                 onClick = { if (last) onFinish(true) else index++ },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (last) "Add API key" else "Next") }
-            if (index > 0) TextButton(onClick = { index-- }) { Text("Back") }
+            ) { Text(if (last) strings.onboardingAddApiKey else strings.onboardingNext) }
+            if (index > 0) TextButton(onClick = { index-- }) { Text(strings.onboardingBack) }
         }
     }
 }

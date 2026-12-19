@@ -3,6 +3,8 @@ package com.esum.learnfarmore.ui.accessibility
 import com.esum.learnfarmore.agent.RoadmapNode
 import com.esum.learnfarmore.agent.RoadmapNodeState
 import com.esum.learnfarmore.domain.Knowledge
+import com.esum.learnfarmore.ui.i18n.StringsEs
+import com.esum.learnfarmore.ui.i18n.StringsFa
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -152,6 +154,32 @@ class AccessibilityLabelsTest {
         assertEquals(
             "Knowledge graph map with 1 idea. Switch to List view to browse all ideas.",
             graphCanvasDescription(1, 0),
+        )
+    }
+
+    @Test
+    fun accessibilityLabelsUseProvidedAppStrings() {
+        val step = RoadmapNode(
+            id = "s1",
+            title = "Limits",
+            state = RoadmapNodeState.DONE,
+            mastery = 0.8f,
+        )
+        assertEquals(
+            StringsEs.a11yRoadmapStepWithNumber(1, 3, "Limits"),
+            roadmapNodeContentDescription(step, stepNumber = 1, totalSteps = 3, strings = StringsEs),
+        )
+        assertEquals(
+            StringsFa.a11yRoadmapNodeStateWithMastery(StringsFa.roadmapNodeStateLabel(RoadmapNodeState.DONE), 80),
+            roadmapNodeStateDescription(step, strings = StringsFa),
+        )
+        assertEquals(
+            StringsFa.a11yFocusCardOfTotal(2, 5),
+            focusCardCounterDescription(currentIndex = 1, totalCards = 5, strings = StringsFa),
+        )
+        assertEquals(
+            StringsEs.a11yMasteryPercentAndKnowledge(90, StringsEs.knowledgeLabel(Knowledge.SOLID)),
+            masteryRingDescription(0.9f, Knowledge.SOLID, answeredCount = 3, strings = StringsEs),
         )
     }
 }

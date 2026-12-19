@@ -46,6 +46,7 @@ import com.esum.learnfarmore.data.FontSizePreset
 import com.esum.learnfarmore.data.NormalAccentColor
 import com.esum.learnfarmore.data.ThemeMode
 import com.esum.learnfarmore.data.ThemeStyle
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 import com.esum.learnfarmore.ui.theme.accentSwatchColor
 import com.esum.learnfarmore.ui.theme.themePreviewPalette
 
@@ -60,6 +61,7 @@ internal fun AppearanceSettingsScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -67,7 +69,7 @@ internal fun AppearanceSettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        SettingsSectionCard(title = "Theme style") {
+        SettingsSectionCard(title = strings.appearanceThemeStyleSection) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ThemeStyle.entries.chunked(2).forEach { rowStyles ->
                     Row(
@@ -96,7 +98,7 @@ internal fun AppearanceSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Normal theme colors",
+                        text = strings.appearanceNormalThemeColors,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -119,19 +121,15 @@ internal fun AppearanceSettingsScreen(
             }
         }
 
-        SettingsSectionCard(title = "Display & typography") {
+        SettingsSectionCard(title = strings.appearanceDisplaySection) {
             Text(
-                text = "Appearance mode",
+                text = strings.appearanceModeLabel,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val themeModes = listOf(
-                ThemeMode.SYSTEM to "System",
-                ThemeMode.LIGHT to "Light",
-                ThemeMode.DARK to "Dark",
-            )
+            val themeModes = ThemeMode.entries
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                themeModes.forEachIndexed { index, (mode, label) ->
+                themeModes.forEachIndexed { index, mode ->
                     SegmentedButton(
                         selected = state.themeMode == mode,
                         onClick = { onSelectThemeMode(mode) },
@@ -143,23 +141,19 @@ internal fun AppearanceSettingsScreen(
                             inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     ) {
-                        Text(label)
+                        Text(strings.themeModeLabel(mode))
                     }
                 }
             }
 
             Text(
-                text = "Font size",
+                text = strings.appearanceFontSizeLabel,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val fontSizes = listOf(
-                FontSizePreset.SMALL to "Small",
-                FontSizePreset.DEFAULT to "Default",
-                FontSizePreset.LARGE to "Large",
-            )
+            val fontSizes = FontSizePreset.entries
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                fontSizes.forEachIndexed { index, (preset, label) ->
+                fontSizes.forEachIndexed { index, preset ->
                     SegmentedButton(
                         selected = state.fontSize == preset,
                         onClick = { onSelectFontSize(preset) },
@@ -171,13 +165,13 @@ internal fun AppearanceSettingsScreen(
                             inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     ) {
-                        Text(label)
+                        Text(strings.fontSizeLabel(preset))
                     }
                 }
             }
         }
 
-        SettingsSectionCard(title = "Language") {
+        SettingsSectionCard(title = strings.appearanceLanguageSection) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -219,6 +213,7 @@ private fun ThemeStyleCard(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     val preview = themePreviewPalette(style = style, normalAccent = normalAccent)
     Card(
         onClick = onSelect,
@@ -288,14 +283,14 @@ private fun ThemeStyleCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = style.displayName,
+                        text = strings.themeStyleName(style),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = style.subtitle,
+                        text = strings.themeStyleSubtitle(style),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -305,7 +300,7 @@ private fun ThemeStyleCard(
                 if (isSelected) {
                     Icon(
                         imageVector = Icons.Default.Check,
-                        contentDescription = "Selected theme",
+                        contentDescription = strings.appearanceSelectedThemeContentDesc,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp),
                     )
@@ -322,6 +317,8 @@ private fun NormalAccentSwatch(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
+    val accentName = strings.normalAccentName(accent)
     val swatchColor = accentSwatchColor(accent)
     Column(
         modifier = modifier
@@ -349,14 +346,14 @@ private fun NormalAccentSwatch(
             if (isSelected) {
                 Icon(
                     imageVector = Icons.Default.Check,
-                    contentDescription = "${accent.displayName} selected",
+                    contentDescription = strings.appearanceAccentSelectedContentDesc(accentName),
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),
                 )
             }
         }
         Text(
-            text = accent.displayName,
+            text = accentName,
             style = MaterialTheme.typography.labelSmall,
             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

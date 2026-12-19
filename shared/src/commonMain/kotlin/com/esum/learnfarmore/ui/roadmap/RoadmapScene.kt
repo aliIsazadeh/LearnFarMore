@@ -56,12 +56,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -84,6 +87,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.esum.learnfarmore.agent.LessonStage
 import com.esum.learnfarmore.agent.RoadmapNode
@@ -100,6 +104,8 @@ import com.esum.learnfarmore.domain.StepStatus
 import com.esum.learnfarmore.ui.accessibility.roadmapNodeContentDescription
 import com.esum.learnfarmore.ui.accessibility.roadmapNodeStateDescription
 import com.esum.learnfarmore.ui.accessibility.roadmapProgressDescription
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.displayAnswerOption
 import com.esum.learnfarmore.ui.session.TranscriptItem
 import com.esum.learnfarmore.ui.session.transcript
 import kotlinx.coroutines.launch
@@ -121,6 +127,7 @@ fun RoadmapScene(
     onPracticeShaky: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val stage = remember(session) { session.lessonStage() }
     val openRun = remember(session) { session.openStepRun() }
     val currentStep = remember(session) { session.currentStep() }
@@ -161,7 +168,7 @@ fun RoadmapScene(
                         },
                         navigationIcon = {
                             IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                             }
                         },
                         actions = {
@@ -170,7 +177,7 @@ fun RoadmapScene(
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
                                 Text(
-                                    text = "Chat",
+                                    text = strings.roadmapChat,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -181,7 +188,7 @@ fun RoadmapScene(
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
                                 Text(
-                                    text = "Trail",
+                                    text = strings.sessionTrail,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -200,7 +207,7 @@ fun RoadmapScene(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .clearAndSetSemantics {
-                                    contentDescription = roadmapProgressDescription(doneCount, totalCount)
+                                    contentDescription = roadmapProgressDescription(doneCount, totalCount, strings)
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -217,7 +224,7 @@ fun RoadmapScene(
                                 drawStopIndicator = {},
                             )
                             Text(
-                                text = "$doneCount of $totalCount",
+                                text = strings.roadmapDoneOfTotal(doneCount, totalCount),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.onSurfaceVariant,
                             )
@@ -251,7 +258,7 @@ fun RoadmapScene(
                                             contentColor = colors.onPrimary,
                                         ),
                                     ) {
-                                        Text("Practice shaky ideas", style = MaterialTheme.typography.labelLarge)
+                                        Text(strings.roadmapPracticeShakyIdeas, style = MaterialTheme.typography.labelLarge)
                                     }
                                 } else {
                                     Button(
@@ -263,12 +270,12 @@ fun RoadmapScene(
                                             contentColor = colors.onTertiary,
                                         ),
                                     ) {
-                                        Text("Done", style = MaterialTheme.typography.labelLarge)
+                                        Text(strings.done, style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
                             currentStep != null -> {
-                                val label = if (openRun?.stepId == currentStep.id) "Resume" else "Continue"
+                                val label = if (openRun?.stepId == currentStep.id) strings.roadmapResume else strings.continueLabel
                                 Button(
                                     onClick = { onContinueStep(currentStep) },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -351,77 +358,82 @@ fun RoadmapScene(
                         }
                     },
             ) {
-                Box(
-                    modifier = Modifier
-                        .wrapContentSize(align = Alignment.TopStart, unbounded = true)
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            translationX = transform.panX
-                            translationY = transform.panY
-                            scaleX = transform.zoom
-                            scaleY = transform.zoom
-                        }
-                        .size(width = totalW, height = totalH),
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val edgeStartPx = EDGE_START_DP.dp.toPx()
-                        val edgeEndPx = EDGE_END_DP.dp.toPx()
-                        dag.edges.forEach { (fromId, toId) ->
-                            val from = dag.placements[fromId] ?: return@forEach
-                            val to = dag.placements[toId] ?: return@forEach
-                            val startX = padXPx + (from.column + 0.5f) * cellWPx
-                            val startY = padTopPx + from.level * cellHPx + edgeStartPx
-                            val endX = padXPx + (to.column + 0.5f) * cellWPx
-                            val endY = padTopPx + to.level * cellHPx + edgeEndPx
-                            val detour = roadmapEdgeDetourColumns(dag, fromId, toId)
-                            val path = Path().apply {
-                                moveTo(startX, startY)
-                                if (detour == 0f) {
-                                    val midY = (startY + endY) / 2f
-                                    cubicTo(startX, midY, endX, midY, endX, endY)
-                                } else {
-                                    val ctrlX = (startX + endX) / 2f + detour * cellWPx
-                                    val dy = endY - startY
-                                    cubicTo(ctrlX, startY + dy * 0.3f, ctrlX, startY + dy * 0.7f, endX, endY)
-                                }
+                val outerLayoutDirection = LocalLayoutDirection.current
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Box(
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.TopLeft)
+                            .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                translationX = transform.panX
+                                translationY = transform.panY
+                                scaleX = transform.zoom
+                                scaleY = transform.zoom
                             }
-                            val completed = nodeById[fromId]?.state == RoadmapNodeState.DONE &&
-                                nodeById[toId]?.state != RoadmapNodeState.LOCKED
-                            drawPath(
-                                path = path,
-                                color = if (completed) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant,
-                                style = Stroke(
-                                    width = 3.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    pathEffect = if (completed) null else PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f),
-                                ),
-                            )
+                            .size(width = totalW, height = totalH),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val edgeStartPx = EDGE_START_DP.dp.toPx()
+                            val edgeEndPx = EDGE_END_DP.dp.toPx()
+                            dag.edges.forEach { (fromId, toId) ->
+                                val from = dag.placements[fromId] ?: return@forEach
+                                val to = dag.placements[toId] ?: return@forEach
+                                val startX = padXPx + (from.column + 0.5f) * cellWPx
+                                val startY = padTopPx + from.level * cellHPx + edgeStartPx
+                                val endX = padXPx + (to.column + 0.5f) * cellWPx
+                                val endY = padTopPx + to.level * cellHPx + edgeEndPx
+                                val detour = roadmapEdgeDetourColumns(dag, fromId, toId)
+                                val path = Path().apply {
+                                    moveTo(startX, startY)
+                                    if (detour == 0f) {
+                                        val midY = (startY + endY) / 2f
+                                        cubicTo(startX, midY, endX, midY, endX, endY)
+                                    } else {
+                                        val ctrlX = (startX + endX) / 2f + detour * cellWPx
+                                        val dy = endY - startY
+                                        cubicTo(ctrlX, startY + dy * 0.3f, ctrlX, startY + dy * 0.7f, endX, endY)
+                                    }
+                                }
+                                val completed = nodeById[fromId]?.state == RoadmapNodeState.DONE &&
+                                    nodeById[toId]?.state != RoadmapNodeState.LOCKED
+                                drawPath(
+                                    path = path,
+                                    color = if (completed) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant,
+                                    style = Stroke(
+                                        width = 3.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        pathEffect = if (completed) null else PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f),
+                                    ),
+                                )
+                            }
                         }
-                    }
 
-                    nodes.forEach { node ->
-                        val placement = dag.placements[node.id] ?: return@forEach
-                        RoadmapStepBubble(
-                            node = node,
-                            stepNumber = stepNumberById[node.id],
-                            totalSteps = totalCount,
-                            modifier = Modifier.offset(x = padX + cellW * placement.column, y = padTop + cellH * placement.level),
-                            onClick = {
-                                when {
-                                    node.isProbe || node.isGoal -> Unit
-                                    node.state == RoadmapNodeState.LOCKED -> {
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar("Finish earlier steps first")
+                        nodes.forEach { node ->
+                            val placement = dag.placements[node.id] ?: return@forEach
+                            RoadmapStepBubble(
+                                node = node,
+                                stepNumber = stepNumberById[node.id],
+                                totalSteps = totalCount,
+                                contentLayoutDirection = outerLayoutDirection,
+                                modifier = Modifier.offset(x = padX + cellW * placement.column, y = padTop + cellH * placement.level),
+                                onClick = {
+                                    when {
+                                        node.isProbe || node.isGoal -> Unit
+                                        node.state == RoadmapNodeState.LOCKED -> {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(strings.roadmapFinishEarlierFirst)
+                                            }
+                                        }
+                                        else -> {
+                                            reviewExpanded = false
+                                            selectedStep = session.plan.firstOrNull { it.id == node.id }
                                         }
                                     }
-                                    else -> {
-                                        reviewExpanded = false
-                                        selectedStep = session.plan.firstOrNull { it.id == node.id }
-                                    }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -460,7 +472,7 @@ fun RoadmapScene(
                             Text(
                                 text = "−",
                                 style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom out" },
+                                modifier = Modifier.clearAndSetSemantics { contentDescription = strings.roadmapZoomOutDesc },
                             )
                         }
                         TextButton(
@@ -474,13 +486,13 @@ fun RoadmapScene(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = if (isFitted) "1:1" else "Fit",
+                                text = if (isFitted) strings.roadmapOneToOne else strings.roadmapFit,
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.clearAndSetSemantics {
                                     contentDescription = if (isFitted) {
-                                        "Reset zoom to 100 percent"
+                                        strings.roadmapResetZoomDesc
                                     } else {
-                                        "Fit roadmap to screen"
+                                        strings.roadmapFitToScreenDesc
                                     }
                                 },
                             )
@@ -505,7 +517,7 @@ fun RoadmapScene(
                             Text(
                                 text = "+",
                                 style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.clearAndSetSemantics { contentDescription = "Zoom in" },
+                                modifier = Modifier.clearAndSetSemantics { contentDescription = strings.roadmapZoomInDesc },
                             )
                         }
                     }
@@ -541,8 +553,9 @@ fun RoadmapScene(
                     modifier = Modifier.semantics { heading() },
                 )
                 if (step.status == StepStatus.DONE && latestRun != null) {
-                    val masteryText = mastery?.let { "${(it * 100f).roundToInt()}% mastery" } ?: "Completed"
-                    val attemptsText = if (latestRun.attempt > 1) " · Attempt ${latestRun.attempt}" else ""
+                    val masteryText = mastery?.let { strings.roadmapMasteryPercent((it * 100f).roundToInt()) }
+                        ?: strings.roadmapNodeStateLabel(RoadmapNodeState.DONE)
+                    val attemptsText = if (latestRun.attempt > 1) " · ${strings.debriefAttempt(latestRun.attempt)}" else ""
                     Text(
                         text = "$masteryText$attemptsText",
                         style = MaterialTheme.typography.labelLarge,
@@ -575,14 +588,17 @@ fun RoadmapScene(
                                             color = colors.onBackground,
                                         )
                                         is TranscriptItem.Learner -> Text(
-                                            text = "You: ${item.text}",
+                                            text = strings.roadmapYouPrefix(item.text),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.primary,
                                         )
                                         is TranscriptItem.Asked -> Text(
                                             text = buildString {
-                                                append("Q: ${item.question.prompt}")
-                                                item.answer?.let { append("\nA: ${it.answer}") }
+                                                append(strings.roadmapQuestionPrefix(item.question.prompt))
+                                                item.answer?.let {
+                                                    append("\n")
+                                                    append(strings.roadmapAnswerPrefix(displayAnswerOption(it.answer, strings)))
+                                                }
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant,
@@ -602,7 +618,7 @@ fun RoadmapScene(
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(50),
                         ) {
-                            Text(if (reviewExpanded) "Hide review" else "Review")
+                            Text(if (reviewExpanded) strings.roadmapHideReview else strings.roadmapReview)
                         }
                         Button(
                             onClick = {
@@ -612,13 +628,13 @@ fun RoadmapScene(
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(50),
                         ) {
-                            Text("Retry step")
+                            Text(strings.debriefRetryStep)
                         }
                     }
                 } else {
                     if (isResume) {
                         Text(
-                            text = "In progress · Attempt ${openRun.attempt}",
+                            text = strings.roadmapInProgressAttempt(openRun.attempt),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -631,7 +647,7 @@ fun RoadmapScene(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                         shape = RoundedCornerShape(50),
                     ) {
-                        Text(if (isResume) "Resume" else "Continue")
+                        Text(if (isResume) strings.roadmapResume else strings.continueLabel)
                     }
                 }
             }
@@ -648,14 +664,21 @@ private fun RoadmapStepBubble(
     node: RoadmapNode,
     stepNumber: Int?,
     totalSteps: Int,
+    contentLayoutDirection: LayoutDirection,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val nodeSize = if (node.state == RoadmapNodeState.CURRENT) 62.dp else 54.dp
     val isInteractive = !node.isProbe && !node.isGoal
-    val nodeContentDesc = roadmapNodeContentDescription(node, stepNumber, totalSteps)
-    val nodeStateDesc = roadmapNodeStateDescription(node)
+    val displayTitle = when {
+        node.isProbe -> strings.roadmapFindStartingPoint
+        node.isGoal && node.title.equals("Goal", ignoreCase = true) -> strings.roadmapGoalTitle
+        else -> node.title
+    }
+    val nodeContentDesc = roadmapNodeContentDescription(node, stepNumber, totalSteps, strings)
+    val nodeStateDesc = roadmapNodeStateDescription(node, strings)
 
     val pulse = if (node.state == RoadmapNodeState.CURRENT) {
         val transition = rememberInfiniteTransition(label = "CurrentNodePulse")
@@ -671,6 +694,7 @@ private fun RoadmapStepBubble(
     }
 
     Box(modifier = modifier) {
+        CompositionLocalProvider(LocalLayoutDirection provides contentLayoutDirection) {
         Column(
             modifier = Modifier.width(ROADMAP_CELL_WIDTH_DP.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -802,7 +826,7 @@ private fun RoadmapStepBubble(
                     color = colors.background.copy(alpha = 0.96f),
                 ) {
                     Text(
-                        text = node.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (node.state == RoadmapNodeState.CURRENT) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (node.state == RoadmapNodeState.LOCKED) colors.onSurfaceVariant else colors.onBackground,
@@ -815,6 +839,7 @@ private fun RoadmapStepBubble(
                     )
                 }
             }
+        }
         }
     }
 }

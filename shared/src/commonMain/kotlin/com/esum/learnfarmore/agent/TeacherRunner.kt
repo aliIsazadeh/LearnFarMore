@@ -88,12 +88,12 @@ class TeacherRunner(
                     val bgClient = clientFor(provider.copy(model = bgModel), apiKey)
                     val stats = stepStatsForGraded(session.gradedStepAnswersInRun(run, json))
                     val result = try {
-                        StepDebriefer(bgClient).debrief(session, run, stats)
+                        StepDebriefer(bgClient).debrief(session, run, stats, language = provider.language)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         if (bgModel == provider.model) throw e
-                        StepDebriefer(clientFor(provider, apiKey)).debrief(session, run, stats)
+                        StepDebriefer(clientFor(provider, apiKey)).debrief(session, run, stats, language = provider.language)
                     }
                     sessions.get(sessionId)?.let { latest ->
                         val withUsage = latest.copy(usage = latest.usage + result.usage)
@@ -256,7 +256,7 @@ class TeacherRunner(
             val beforeIds = turn.graph.propositions.mapTo(HashSet()) { it.id }
             val extraction = runCatching {
                 withBackgroundFallback(teacherClient, backgroundClient) { bg ->
-                    GraphExtractor(bg, clock).extract(turn.session, turn.graph)
+                    GraphExtractor(bg, clock).extract(turn.session, turn.graph, language = provider.language)
                 }
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             if (extraction != null) {
@@ -296,7 +296,7 @@ class TeacherRunner(
             val stats = stepStatsForGraded(turn.session.gradedStepAnswersInRun(closedRun, json))
             val debriefResult = runCatching {
                 withBackgroundFallback(teacherClient, backgroundClient) { bg ->
-                    StepDebriefer(bg).debrief(turn.session, closedRun, stats)
+                    StepDebriefer(bg).debrief(turn.session, closedRun, stats, language = provider.language)
                 }
             }
             debriefResult.fold(
@@ -362,6 +362,7 @@ class TeacherRunner(
                     initial = TeachingState(session, lastSavedGraph, labels),
                     onStreamDelta = onStreamDelta,
                     onStreamReset = onStreamReset,
+                    language = provider.language,
                 ) { update ->
                     sessions.save(update.session)
                     if (update.graph != lastSavedGraph) {

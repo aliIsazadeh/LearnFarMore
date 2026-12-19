@@ -45,6 +45,7 @@ import com.esum.learnfarmore.agent.Question
 import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.ui.components.RichText
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 import com.esum.learnfarmore.ui.session.TranscriptItem
 
 @Composable
@@ -221,6 +222,7 @@ fun StreamingTeacherBlock(
 @Composable
 fun ThinkingCard(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -235,7 +237,7 @@ fun ThinkingCard(modifier: Modifier = Modifier) {
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "Thinking…",
+                text = strings.sessionThinking,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
@@ -252,6 +254,7 @@ fun ErrorPanel(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -287,7 +290,7 @@ fun ErrorPanel(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Settings")
+                        Text(strings.settings)
                     }
                 }
                 Button(
@@ -303,7 +306,7 @@ fun ErrorPanel(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Retry")
+                    Text(strings.retry)
                 }
             }
         }

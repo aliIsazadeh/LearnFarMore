@@ -106,6 +106,7 @@ import com.esum.learnfarmore.domain.StepRun
 import com.esum.learnfarmore.ui.accessibility.focusCardCounterDescription
 import com.esum.learnfarmore.ui.accessibility.streakDotsDescription
 import com.esum.learnfarmore.ui.components.RichText
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 import com.esum.learnfarmore.ui.session.AnswerDock
 import com.esum.learnfarmore.ui.session.AnswerFeedbackBanner
 import com.esum.learnfarmore.ui.session.Composer
@@ -159,6 +160,7 @@ fun LessonScene(
     onAllowWrittenQuestionsChange: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val stepTitle = session.plan.firstOrNull { it.id == run.stepId }?.title
         ?: run.stepTitle.ifBlank { session.goal }
     val items = remember(session.messages, run.runKey, run.toMessage) { session.transcript(json, run) }
@@ -180,23 +182,24 @@ fun LessonScene(
             it.answer?.correct == true || it.writtenGrade?.verdict == AnswerVerdict.CORRECT
         }
     }
-    val streakDescription = remember(correctCount, gradedCount, answeredCount, gradableAsked.size) {
+    val streakDescription = remember(correctCount, gradedCount, answeredCount, gradableAsked.size, strings) {
         streakDotsDescription(
             correctCount = correctCount,
             gradedCount = gradedCount,
             answeredCount = answeredCount,
             totalChecks = gradableAsked.size,
+            strings = strings,
         )
     }
     val haptics = LocalHapticFeedback.current
     var savedFocusIndex by rememberSaveable(run.runKey) { mutableStateOf(-1) }
     var focusDeck by remember(run.runKey) {
-        val synced = FocusDeckState().syncWith(items)
+        val synced = FocusDeckState().syncWith(items, strings)
         val restored = if (savedFocusIndex in 0 until synced.totalCards) synced.jumpTo(savedFocusIndex) else synced
         mutableStateOf(restored)
     }
-    LaunchedEffect(items) {
-        focusDeck = focusDeck.syncWith(items)
+    LaunchedEffect(items, strings) {
+        focusDeck = focusDeck.syncWith(items, strings)
     }
     LaunchedEffect(focusDeck.currentIndex, focusDeck.totalCards) {
         if (focusDeck.totalCards > 0) {
@@ -245,7 +248,7 @@ fun LessonScene(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(onClick = onBackToRoadmap) {
-                                Icon(Icons.Default.Close, contentDescription = "Back to roadmap")
+                                Icon(Icons.Default.Close, contentDescription = strings.sessionBackToRoadmap)
                             }
                             Text(
                                 text = stepTitle,
@@ -270,7 +273,7 @@ fun LessonScene(
                                 )
                                 IconButton(
                                     onClick = onOpenTangent,
-                                    modifier = Modifier.semantics { contentDescription = "Ask a side question" },
+                                    modifier = Modifier.semantics { contentDescription = strings.lessonAskSideQuestionDesc },
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -295,7 +298,7 @@ fun LessonScene(
                             .fillMaxWidth()
                             .let { base ->
                                 if (headerCollapsed) {
-                                    base.clickable(onClickLabel = "Expand lesson header") { headerCollapsed = false }
+                                    base.clickable(onClickLabel = strings.lessonExpandHeaderLabel) { headerCollapsed = false }
                                 } else {
                                     base
                                 }
@@ -356,7 +359,7 @@ fun LessonScene(
                                 }
                             }
                             Text(
-                                text = "$answeredCount answered",
+                                text = strings.lessonAnsweredCount(answeredCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -364,7 +367,7 @@ fun LessonScene(
                         if (state.displayMode == SessionDisplayMode.FOCUS && focusDeck.totalCards > 0) {
                             CompactDeckPager(
                                 counterLabel = focusDeck.counterLabel,
-                                counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                                counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards, strings),
                                 canGoPrevious = focusDeck.canGoPrevious,
                                 canGoNext = focusDeck.canGoNext,
                                 onPrevious = {
@@ -410,7 +413,7 @@ fun LessonScene(
                         draftConfidence = state.draftConfidence,
                         expandedAnsweredIds = state.expandedAnsweredIds,
                         composerText = state.composerText,
-                        continueLabel = "Continue",
+                        continueLabel = strings.continueLabel,
                         onPreviousCard = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             focusDeck = focusDeck.goPrevious()
@@ -576,6 +579,7 @@ private fun TangentBottomSheet(
     onOpenSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -600,24 +604,24 @@ private fun TangentBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Side question",
+                        text = strings.tangentTitle,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        text = "Doesn't affect your lesson progress",
+                        text = strings.tangentSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close side question")
+                    Icon(Icons.Default.Close, contentDescription = strings.tangentCloseDesc)
                 }
             }
 
             if (tangent.messages.isEmpty() && !tangent.loading) {
                 Text(
-                    text = "Ask a quick clarifying question about \"$stepTitle\".",
+                    text = strings.tangentEmptyPrompt(stepTitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -661,7 +665,7 @@ private fun TangentBottomSheet(
                         strokeWidth = 2.dp,
                     )
                     Text(
-                        text = "Thinking...",
+                        text = strings.sessionThinking,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -685,7 +689,7 @@ private fun TangentBottomSheet(
                         )
                         if (tangent.missingKey) {
                             TextButton(onClick = onOpenSettings) {
-                                Text("Open settings")
+                                Text(strings.openSettings)
                             }
                         }
                     }
@@ -702,7 +706,7 @@ private fun TangentBottomSheet(
                     onValueChange = onInputChange,
                     enabled = !tangent.loading,
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Ask a quick side question…") },
+                    placeholder = { Text(strings.tangentPlaceholder) },
                     maxLines = 3,
                     shape = RoundedCornerShape(20.dp),
                 )
@@ -710,7 +714,7 @@ private fun TangentBottomSheet(
                     onClick = onSend,
                     enabled = tangent.input.isNotBlank() && !tangent.loading,
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send side question")
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.tangentSendDesc)
                 }
             }
         }
@@ -755,6 +759,7 @@ internal fun FocusLessonView(
     onLetTutorPickChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val isStreamingCardVisible = running &&
         streamingText.isNotBlank() &&
         deck.isOnLatest &&
@@ -766,6 +771,7 @@ internal fun FocusLessonView(
         running = running,
         error = error,
         missingKey = missingKey,
+        strings = strings,
     )
     var dragTotal by remember { mutableFloatStateOf(0f) }
 
@@ -821,7 +827,7 @@ internal fun FocusLessonView(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Preparing your lesson…",
+                                    text = strings.lessonPreparing,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -869,7 +875,7 @@ internal fun FocusLessonView(
                                 .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Text("Continue")
+                            Text(strings.continueLabel)
                         }
 
                         is FocusBottomBarMode.AnswerQuestion -> FocusConfidenceSubmitBar(
@@ -933,6 +939,7 @@ private fun FocusStreamingCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val scrollState = rememberScrollState()
     LaunchedEffect(streamingText.length) {
         if (scrollState.maxValue - scrollState.value <= 200) {
@@ -956,7 +963,7 @@ private fun FocusStreamingCard(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "EXPLANATION",
+                    text = strings.sessionExplanationUpper,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.primary,
                     modifier = Modifier.semantics { heading() },
@@ -978,6 +985,7 @@ internal fun CompactDeckPager(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -987,7 +995,7 @@ internal fun CompactDeckPager(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable(enabled = canGoPrevious, onClickLabel = "Previous card", onClick = onPrevious)
+                .clickable(enabled = canGoPrevious, onClickLabel = strings.lessonPreviousCard, onClick = onPrevious)
                 .alpha(if (canGoPrevious) 1f else 0.3f),
             contentAlignment = Alignment.Center,
         ) {
@@ -1011,7 +1019,7 @@ internal fun CompactDeckPager(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable(enabled = canGoNext, onClickLabel = "Next card", onClick = onNext)
+                .clickable(enabled = canGoNext, onClickLabel = strings.lessonNextCard, onClick = onNext)
                 .alpha(if (canGoNext) 1f else 0.3f),
             contentAlignment = Alignment.Center,
         ) {
@@ -1038,6 +1046,7 @@ private fun FocusConfidenceSubmitBar(
     onSubmit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     val isCurrent = draftQuestionId == question.callId
     val answer = if (isCurrent) draftAnswer else ""
@@ -1057,7 +1066,7 @@ private fun FocusConfidenceSubmitBar(
         if (!isUngradedPick) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "How sure are you?",
+                    text = strings.sessionHowSureAreYou,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -1094,7 +1103,7 @@ private fun FocusConfidenceSubmitBar(
                             icon = {},
                         ) {
                             Text(
-                                text = confidenceLabel(value),
+                                text = confidenceLabel(value, strings),
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1125,7 +1134,7 @@ private fun FocusConfidenceSubmitBar(
                 .heightIn(min = 48.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
-            Text(buttonLabel)
+            Text(if (isUngradedPick) "${strings.continueLabel}$countSuffix" else "${strings.sessionSubmitAnswer}$countSuffix")
         }
     }
 }
@@ -1151,6 +1160,7 @@ private fun FocusCardBody(
     onLetTutorPickChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val scrollState = remember(card.key) { ScrollState(0) }
 
     Column(
@@ -1173,7 +1183,7 @@ private fun FocusCardBody(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "EXPLANATION",
+                            text = strings.sessionExplanationUpper,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.primary,
                             modifier = Modifier.semantics { heading() },
@@ -1231,7 +1241,7 @@ private fun FocusCardBody(
                                 )
                             }
                             Text(
-                                text = purposeLabel(item.question.purpose).uppercase(),
+                                text = purposeLabel(item.question.purpose, strings).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.primary,
                                 modifier = Modifier.semantics { heading() },
@@ -1320,7 +1330,7 @@ private fun FocusCardBody(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "Add a note (optional)",
+                                        text = strings.sessionAddNoteOptional,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -1332,7 +1342,7 @@ private fun FocusCardBody(
                                         onThinkingChange(item.question.callId, value)
                                     },
                                     modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Think out loud (optional)") },
+                                    label = { Text(strings.sessionThinkOutLoudOptional) },
                                     maxLines = 4,
                                     shape = MaterialTheme.shapes.medium,
                                 )
@@ -1373,6 +1383,7 @@ private fun FocusContextCollapsible(
     explanation: String,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     var expanded by remember(cardKey) { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1381,7 +1392,7 @@ private fun FocusContextCollapsible(
             shape = RoundedCornerShape(50),
             color = colors.surfaceContainerHigh,
             modifier = Modifier.semantics {
-                stateDescription = if (expanded) "Expanded" else "Collapsed"
+                stateDescription = if (expanded) strings.lessonExpanded else strings.lessonCollapsed
             },
         ) {
             Row(
@@ -1390,7 +1401,7 @@ private fun FocusContextCollapsible(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "Context",
+                    text = strings.lessonContext,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.primary,
                 )

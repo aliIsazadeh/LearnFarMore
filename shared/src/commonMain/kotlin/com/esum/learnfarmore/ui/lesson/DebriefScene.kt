@@ -64,6 +64,7 @@ import com.esum.learnfarmore.domain.StepCloseReason
 import com.esum.learnfarmore.domain.StepRun
 import com.esum.learnfarmore.ui.accessibility.masteryRingDescription
 import com.esum.learnfarmore.ui.components.RichText
+import com.esum.learnfarmore.ui.i18n.LocalStrings
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
 
@@ -83,6 +84,7 @@ fun DebriefScene(
     onOpenGraph: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(run.runKey) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -112,12 +114,9 @@ fun DebriefScene(
         Knowledge.SHAKY -> 0.3f
         null -> 0.75f
     }
-    val ringLabel = mastery?.let { "${(it * 100f).roundToInt()}%" } ?: when (debrief?.knowledge) {
-        Knowledge.SOLID -> "Solid"
-        Knowledge.PARTIAL -> "Partial"
-        Knowledge.SHAKY -> "Shaky"
-        null -> if (stats.answered == 0) "Done" else "—"
-    }
+    val ringLabel = mastery?.let { strings.percentFormatted((it * 100f).roundToInt()) }
+        ?: debrief?.knowledge?.let { strings.knowledgeLabel(it) }
+        ?: if (stats.answered == 0) strings.done else "—"
 
     val heldLine = debrief?.strengths?.firstOrNull()
     val watchLine = debrief?.gaps?.firstOrNull() ?: debrief?.nextTip?.takeIf { it.isNotBlank() }
@@ -132,11 +131,11 @@ fun DebriefScene(
                 title = {
                     val caption = buildString {
                         if (stepNumber != null && session.plan.isNotEmpty()) {
-                            append("Step $stepNumber of ${session.plan.size}")
+                            append(strings.sessionStepOfTotal(stepNumber, session.plan.size))
                         }
                         if (run.attempt > 1) {
                             if (isNotEmpty()) append(" · ")
-                            append("Attempt ${run.attempt}")
+                            append(strings.debriefAttempt(run.attempt))
                         }
                     }
                     Text(
@@ -149,7 +148,7 @@ fun DebriefScene(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackToRoadmap) {
-                        Icon(Icons.Default.Close, contentDescription = "Back to roadmap")
+                        Icon(Icons.Default.Close, contentDescription = strings.sessionBackToRoadmap)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -179,10 +178,10 @@ fun DebriefScene(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                                 shape = RoundedCornerShape(50),
                             ) {
-                                Text("Retry step", style = MaterialTheme.typography.labelLarge)
+                                Text(strings.debriefRetryStep, style = MaterialTheme.typography.labelLarge)
                             }
                             TextButton(onClick = onContinue) {
-                                Text("Continue anyway")
+                                Text(strings.debriefContinueAnyway)
                             }
                         } else {
                             Button(
@@ -197,10 +196,10 @@ fun DebriefScene(
                                     contentColor = colors.onPrimary,
                                 ),
                             ) {
-                                Text("Continue", style = MaterialTheme.typography.labelLarge)
+                                Text(strings.continueLabel, style = MaterialTheme.typography.labelLarge)
                             }
                             TextButton(onClick = onRetryStep) {
-                                Text("Retry step")
+                                Text(strings.debriefRetryStep)
                             }
                         }
                     }
@@ -224,6 +223,7 @@ fun DebriefScene(
                 mastery = mastery,
                 knowledge = debrief?.knowledge,
                 answeredCount = stats.answered,
+                strings = strings,
             )
             Box(
                 modifier = Modifier
@@ -277,7 +277,7 @@ fun DebriefScene(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .semantics { contentDescription = "Generating step summary" },
+                        .semantics { contentDescription = strings.debriefGeneratingSummary },
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -300,7 +300,7 @@ fun DebriefScene(
                     onClick = onRetryDebrief,
                     shape = RoundedCornerShape(50),
                 ) {
-                    Text("Retry summary")
+                    Text(strings.debriefRetrySummary)
                 }
             }
 
@@ -319,14 +319,14 @@ fun DebriefScene(
                         if (heldLine != null) {
                             DebriefPointRow(
                                 dotColor = colors.tertiary,
-                                label = "Held",
+                                label = strings.debriefHeld,
                                 text = heldLine,
                             )
                         }
                         if (watchLine != null) {
                             DebriefPointRow(
                                 dotColor = colors.primary,
-                                label = "To watch",
+                                label = strings.debriefToWatch,
                                 text = watchLine,
                             )
                         }
@@ -336,16 +336,15 @@ fun DebriefScene(
 
             if (addedStatements.isNotEmpty()) {
                 val addedCount = addedStatements.size
-                val ideasWord = if (addedCount == 1) "idea" else "ideas"
                 Text(
-                    text = "$addedCount $ideasWord added to Knowledge Graph →",
+                    text = strings.debriefIdeasAddedToGraph(addedCount),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.primary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button, onClick = onOpenGraph)
                         .clearAndSetSemantics {
-                            contentDescription = "$addedCount $ideasWord added to Knowledge Graph"
+                            contentDescription = strings.debriefIdeasAddedToGraphDesc(addedCount)
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )

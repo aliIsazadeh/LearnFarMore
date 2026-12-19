@@ -93,6 +93,10 @@ import com.esum.learnfarmore.domain.StepRun
 import com.esum.learnfarmore.domain.StepStatus
 import com.esum.learnfarmore.ui.accessibility.focusCardCounterDescription
 import com.esum.learnfarmore.ui.components.RichText
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.LocalStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
+import com.esum.learnfarmore.ui.i18n.displayAnswerOption
 import com.esum.learnfarmore.ui.lesson.AnswerVerdictHapticEffect
 import com.esum.learnfarmore.ui.lesson.CompactDeckPager
 import com.esum.learnfarmore.ui.lesson.DebriefScene
@@ -139,6 +143,7 @@ fun SessionScreen(
     val state by viewModel.state.collectAsState()
     val graph by container.graph.graph.collectAsState()
     val session = state.session
+    val strings = LocalStrings.current
 
     if (session == null) {
         Scaffold(
@@ -163,7 +168,7 @@ fun SessionScreen(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("This session no longer exists.")
+                Text(strings.sessionNotFound)
             }
         }
         return
@@ -292,20 +297,21 @@ private fun ClassicSessionScaffold(
             }
         }
     }
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     val items = remember(session.messages) { session.transcript(json) }
     val status = remember(session) { session.status() }
-    val summary = remember(session, items) { session.summary(items) }
+    val summary = remember(session, items, strings) { session.summary(items, strings) }
     val error = state.error
 
     var savedFocusIndex by rememberSaveable(sessionId) { mutableStateOf(-1) }
     var focusDeck by remember(sessionId) {
-        val synced = FocusDeckState().syncWith(items)
+        val synced = FocusDeckState().syncWith(items, strings)
         val restored = if (savedFocusIndex in 0 until synced.totalCards) synced.jumpTo(savedFocusIndex) else synced
         mutableStateOf(restored)
     }
-    LaunchedEffect(items) {
-        focusDeck = focusDeck.syncWith(items)
+    LaunchedEffect(items, strings) {
+        focusDeck = focusDeck.syncWith(items, strings)
     }
     LaunchedEffect(focusDeck.currentIndex, focusDeck.totalCards) {
         if (focusDeck.totalCards > 0) {
@@ -372,7 +378,7 @@ private fun ClassicSessionScaffold(
                         draftConfidence = state.draftConfidence,
                         expandedAnsweredIds = state.expandedAnsweredIds,
                         composerText = state.composerText,
-                        continueLabel = if (showRoadmapAction) "Back to roadmap" else "Continue",
+                        continueLabel = if (showRoadmapAction) strings.sessionBackToRoadmap else strings.continueLabel,
                         onPreviousCard = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             focusDeck = focusDeck.goPrevious()
@@ -534,12 +540,13 @@ private fun ClassicSessionScaffold(
 
 @Composable
 private fun BackToRoadmapButton(onClick: () -> Unit) {
+    val strings = LocalStrings.current
     Button(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         shape = RoundedCornerShape(12.dp),
     ) {
-        Text("Back to roadmap")
+        Text(strings.sessionBackToRoadmap)
     }
 }
 
@@ -563,6 +570,7 @@ private fun SessionCollapsibleHeader(
     onAllowWrittenQuestionsChange: ((Boolean) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val fraction = planProgressFraction(plan)
     val percentage = (fraction * 100f).roundToInt()
     val showDeckPager = hasSession && focusDeck != null && focusDeck.totalCards > 0
@@ -591,7 +599,7 @@ private fun SessionCollapsibleHeader(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = strings.back,
                             tint = colors.onSurface,
                         )
                     }
@@ -622,7 +630,7 @@ private fun SessionCollapsibleHeader(
                                     contentPadding = PaddingValues(horizontal = 6.dp),
                                 ) {
                                     Text(
-                                        text = "Roadmap",
+                                        text = strings.sessionRoadmap,
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         softWrap = false,
@@ -634,7 +642,7 @@ private fun SessionCollapsibleHeader(
                                 contentPadding = PaddingValues(horizontal = 6.dp),
                             ) {
                                 Text(
-                                    text = "Trail",
+                                    text = strings.sessionTrail,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     softWrap = false,
@@ -667,7 +675,7 @@ private fun SessionCollapsibleHeader(
                             trackColor = colors.secondaryContainer,
                         )
                         Text(
-                            text = "$percentage%",
+                            text = strings.percentFormatted(percentage),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.primary,
@@ -675,7 +683,7 @@ private fun SessionCollapsibleHeader(
                         if (showDeckPager) {
                             CompactDeckPager(
                                 counterLabel = focusDeck.counterLabel,
-                                counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                                counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards, strings),
                                 canGoPrevious = focusDeck.canGoPrevious,
                                 canGoNext = focusDeck.canGoNext,
                                 onPrevious = onPreviousCard,
@@ -704,7 +712,7 @@ private fun SessionCollapsibleHeader(
                 ) {
                     if (collapsed) {
                         Text(
-                            text = "$percentage%",
+                            text = strings.percentFormatted(percentage),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.primary,
@@ -715,7 +723,7 @@ private fun SessionCollapsibleHeader(
                     if (showDeckPager) {
                         CompactDeckPager(
                             counterLabel = focusDeck.counterLabel,
-                            counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                            counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards, strings),
                             canGoPrevious = focusDeck.canGoPrevious,
                             canGoNext = focusDeck.canGoNext,
                             onPrevious = onPreviousCard,
@@ -740,12 +748,13 @@ private fun PlanProgressHeader(
     onNextCard: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val activeIndex = plan.indexOfFirst { it.status == StepStatus.ACTIVE }
     val doneCount = plan.count { it.status == StepStatus.DONE }
     val stepLabel = when {
-        activeIndex >= 0 -> "Step ${activeIndex + 1} of ${plan.size}: ${plan[activeIndex].title}"
-        doneCount == plan.size -> "Completed ${plan.size} of ${plan.size} steps"
-        else -> "Step ${doneCount.coerceAtLeast(1)} of ${plan.size}"
+        activeIndex >= 0 -> strings.sessionStepOfTotalWithTitle(activeIndex + 1, plan.size, plan[activeIndex].title)
+        doneCount == plan.size -> strings.sessionCompletedSteps(plan.size, plan.size)
+        else -> strings.sessionStepOfTotal(doneCount.coerceAtLeast(1), plan.size)
     }
 
     Column(
@@ -774,7 +783,7 @@ private fun PlanProgressHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "$percentage%",
+                    text = strings.percentFormatted(percentage),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.primary,
@@ -782,7 +791,7 @@ private fun PlanProgressHeader(
                 if (focusDeck != null) {
                     CompactDeckPager(
                         counterLabel = focusDeck.counterLabel,
-                        counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards),
+                        counterDescription = focusCardCounterDescription(focusDeck.currentIndex, focusDeck.totalCards, strings),
                         canGoPrevious = focusDeck.canGoPrevious,
                         canGoNext = focusDeck.canGoNext,
                         onPrevious = onPreviousCard,
@@ -808,6 +817,7 @@ internal fun ContinueButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     Button(
         onClick = onClick,
         modifier = modifier
@@ -815,7 +825,7 @@ internal fun ContinueButton(
             .heightIn(min = 48.dp),
         shape = RoundedCornerShape(12.dp),
     ) {
-        Text("Continue")
+        Text(strings.continueLabel)
     }
 }
 
@@ -923,6 +933,7 @@ private fun LearnerBubble(text: String) {
 @Composable
 private fun PendingChatQuestionCard(question: Question) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = colors.surfaceContainerLowest,
@@ -935,7 +946,7 @@ private fun PendingChatQuestionCard(question: Question) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = purposeLabel(question.purpose).uppercase(),
+                text = purposeLabel(question.purpose, strings).uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.primary,
             )
@@ -969,6 +980,7 @@ internal fun AnswerDock(
     onLetTutorPickChange: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val haptics = LocalHapticFeedback.current
     val isCurrent = draftQuestionId == question.callId
     val answer = if (isCurrent) draftAnswer else ""
@@ -1003,7 +1015,7 @@ internal fun AnswerDock(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onAnswerChange(option)
                             },
-                            label = { Text(option) },
+                            label = { Text(displayAnswerOption(option, strings)) },
                         )
                     }
                 }
@@ -1062,7 +1074,7 @@ internal fun AnswerDock(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "Add a note (optional)",
+                    text = strings.sessionAddNoteOptional,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -1072,7 +1084,7 @@ internal fun AnswerDock(
                 value = thinking,
                 onValueChange = onThinkingChange,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Think out loud (optional)") },
+                label = { Text(strings.sessionThinkOutLoudOptional) },
                 maxLines = 4,
                 shape = MaterialTheme.shapes.medium,
             )
@@ -1097,7 +1109,7 @@ internal fun AnswerDock(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onConfidenceSelect(value)
                                 },
-                                label = { Text(confidenceLabel(value)) },
+                                label = { Text(confidenceLabel(value, strings)) },
                             )
                         }
                     }
@@ -1123,7 +1135,7 @@ internal fun AnswerDock(
                         .heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text(buttonLabel)
+                    Text(if (isUngradedPick) "${strings.continueLabel}$countSuffix" else "${strings.sessionSubmitAnswer}$countSuffix")
                 }
             }
         }
@@ -1136,6 +1148,7 @@ internal fun Composer(
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1145,7 +1158,7 @@ internal fun Composer(
             value = text,
             onValueChange = onTextChange,
             modifier = Modifier.weight(1f),
-            placeholder = { Text("Reply or ask about anything unclear") },
+            placeholder = { Text(strings.sessionComposerPlaceholder) },
             maxLines = 4,
             shape = RoundedCornerShape(24.dp),
         )
@@ -1153,7 +1166,7 @@ internal fun Composer(
             onClick = onSend,
             enabled = text.isNotBlank(),
         ) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send)
         }
     }
 }
@@ -1163,19 +1176,11 @@ internal fun optionsWithDontKnow(options: List<String>): List<String> {
     return if (TeacherTools.DONT_KNOW in options) options else options + TeacherTools.DONT_KNOW
 }
 
-internal fun purposeLabel(purpose: QuestionPurpose): String = when (purpose) {
-    QuestionPurpose.PROBE -> "Where are you now?"
-    QuestionPurpose.PREDICT -> "Predict"
-    QuestionPurpose.CHECK -> "Check"
-    QuestionPurpose.PRACTICE -> "Practice"
-    QuestionPurpose.PREFERENCE -> "Preference"
-}
+internal fun purposeLabel(purpose: QuestionPurpose, strings: AppStrings = StringsEn): String =
+    strings.purposeLabel(purpose)
 
-internal fun confidenceLabel(confidence: Confidence): String = when (confidence) {
-    Confidence.GUESS -> "Guess"
-    Confidence.UNSURE -> "Unsure"
-    Confidence.CONFIDENT -> "Confident"
-}
+internal fun confidenceLabel(confidence: Confidence, strings: AppStrings = StringsEn): String =
+    strings.confidenceLabel(confidence)
 
 internal fun planProgressFraction(plan: List<PlanStep>): Float =
     if (plan.isEmpty()) 0f else plan.count { it.status == StepStatus.DONE } / plan.size.toFloat()

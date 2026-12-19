@@ -17,6 +17,8 @@ import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.agent.WrittenGrade
 import com.esum.learnfarmore.agent.isCorrect
 import com.esum.learnfarmore.domain.LearnerAnswer
+import com.esum.learnfarmore.ui.i18n.AppStrings
+import com.esum.learnfarmore.ui.i18n.StringsEn
 
 data class AnswerFeedback(
     val verdict: AnswerVerdict,
@@ -39,16 +41,17 @@ fun answerFeedback(
     question: Question,
     answer: LearnerAnswer,
     writtenGrade: WrittenGrade? = null,
+    strings: AppStrings = StringsEn,
 ): AnswerFeedback? = when (question.kind) {
     QuestionKind.CHOICE -> {
         val correct = question.isCorrect(answer) ?: return null
         val right = question.correctOption.orEmpty()
         val explanation = question.explanation
         when {
-            correct -> AnswerFeedback(AnswerVerdict.CORRECT, "Correct", explanation)
+            correct -> AnswerFeedback(AnswerVerdict.CORRECT, strings.feedbackCorrect, explanation)
             answer.answer.trim() == TeacherTools.DONT_KNOW ->
-                AnswerFeedback(AnswerVerdict.INCORRECT, "No problem. The answer is: $right", explanation)
-            else -> AnswerFeedback(AnswerVerdict.INCORRECT, "Not quite. The correct answer is: $right", explanation)
+                AnswerFeedback(AnswerVerdict.INCORRECT, strings.feedbackDontKnow(right), explanation)
+            else -> AnswerFeedback(AnswerVerdict.INCORRECT, strings.feedbackNotQuite(right), explanation)
         }
     }
     QuestionKind.MULTI_CHOICE -> {
