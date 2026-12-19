@@ -185,6 +185,12 @@ class TeachingAgent(
                         results += LhMessage.ToolResult(call.id, "Not shown. A multiple-choice question needs at least two distinct options and correct_option: the exact text of the one correct option, copied from options.", isError = true)
                     question.kind == QuestionKind.MULTI_CHOICE && (question.options.size < 2 || question.correctOptions.size < 2) ->
                         results += LhMessage.ToolResult(call.id, "Not shown. A multi_choice question needs at least two correct_options copied from options.", isError = true)
+                    question.kind == QuestionKind.MULTI_CHOICE && call.unmatchedMultiCorrectOptions().isNotEmpty() ->
+                        results += LhMessage.ToolResult(
+                            call.id,
+                            "Not shown. Every entry in correct_options must match an option exactly. Unmatched: ${call.unmatchedMultiCorrectOptions().joinToString(", ")}.",
+                            isError = true,
+                        )
                     question.purpose == QuestionPurpose.PROBE && maxProbes != null && probes >= maxProbes ->
                         results += LhMessage.ToolResult(call.id, "Probing is finished. Call probe_done now with your summary.", isError = true)
                     practice && state.session.practiceTargets.any { target ->

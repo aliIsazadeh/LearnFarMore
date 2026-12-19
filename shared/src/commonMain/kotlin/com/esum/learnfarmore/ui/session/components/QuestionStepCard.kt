@@ -475,7 +475,7 @@ fun AnsweredQuestionCard(
                             } else if (answer.answer.isNotBlank()) {
                                 add(answer.answer)
                             }
-                            if (answer.other.isNotBlank() && answer.other !in answer.selections) {
+                            if (answer.other.isNotBlank() && answer.other !in this) {
                                 add(answer.other)
                             }
                         }

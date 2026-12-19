@@ -321,6 +321,24 @@ fun Question.isCorrect(answer: com.esum.learnfarmore.domain.LearnerAnswer): Bool
     QuestionKind.PICK, QuestionKind.MULTI_PICK, QuestionKind.WRITTEN -> null
 }
 
+internal fun ToolCall.unmatchedMultiCorrectOptions(): List<String> {
+    if (name != TeacherTools.ASK_QUESTION) return emptyList()
+    val rawOptions = arguments.strings("options").map { it.trim() }.filter { it.isNotEmpty() }
+    val sanitizedOptions = QuestionSanitizer.sanitizeOptions(rawOptions)
+    val options = sanitizedOptions.options
+    val namedMulti = arguments.strings("correct_options").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (namedMulti.isEmpty()) return emptyList()
+    fun matchesOption(wanted: String): Boolean {
+        if (options.any { it.trim().equals(wanted, ignoreCase = true) }) return true
+        if (sanitizedOptions.strippedPrefixes) {
+            val stripped = QuestionSanitizer.stripOptionPrefix(wanted)
+            return options.any { it.trim().equals(stripped, ignoreCase = true) }
+        }
+        return false
+    }
+    return namedMulti.filterNot(::matchesOption)
+}
+
 /** Null when the call isn't a well-formed question. */
 fun ToolCall.toQuestion(): Question? {
     if (name != TeacherTools.ASK_QUESTION) return null

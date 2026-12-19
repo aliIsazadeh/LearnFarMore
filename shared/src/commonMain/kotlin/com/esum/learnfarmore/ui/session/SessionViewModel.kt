@@ -383,7 +383,13 @@ class SessionViewModel(
             val synced = syncDraftForQuestion(current, questionId)
             val allSelected = options.isNotEmpty() && options.all { it in synced.draftSelections }
             val next = if (allSelected) emptySet() else options.toSet()
+            val clearedDontKnow = if (synced.draftAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)) {
+                ""
+            } else {
+                synced.draftAnswer
+            }
             synced.copy(
+                draftAnswer = clearedDontKnow,
                 draftSelections = next,
                 draftLetTutorPick = false,
             )

@@ -232,7 +232,7 @@ fun Session.writtenGrades(): Map<String, WrittenGrade> {
     for (message in messages) {
         if (message !is LhMessage.Assistant) continue
         for (call in message.toolCalls) {
-            if (results[call.id]?.isError == true) continue
+            if (results[call.id]?.isError != false) continue
             val grade = call.toWrittenGrade() ?: continue
             if (grade.callId !in grades) {
                 grades[grade.callId] = grade

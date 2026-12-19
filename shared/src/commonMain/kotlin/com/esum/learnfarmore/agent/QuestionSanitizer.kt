@@ -95,10 +95,13 @@ internal object QuestionSanitizer {
             }
         }
 
-        val currentRun = mutableListOf<Int>()
+        val currentRun = mutableListOf<Pair<Int, String>>()
         fun flushRun() {
-            if (currentRun.size >= 2) {
-                currentRun.forEach { drop[it] = true }
+            val matchedInRun = currentRun.count { (_, body) ->
+                normalizeForPromptMatch(body) in normalizedOptions
+            }
+            if (currentRun.size >= 2 && matchedInRun >= 2) {
+                currentRun.forEach { (idx, _) -> drop[idx] = true }
             }
             currentRun.clear()
         }
@@ -114,11 +117,11 @@ internal object QuestionSanitizer {
             val letter = match.groupValues[1].first().lowercaseChar()
             val expected = ('a' + currentRun.size)
             if (letter == expected) {
-                currentRun += index
+                currentRun += index to match.groupValues[2]
             } else {
                 flushRun()
                 if (letter == 'a') {
-                    currentRun += index
+                    currentRun += index to match.groupValues[2]
                 }
             }
         }
@@ -132,7 +135,10 @@ internal object QuestionSanitizer {
         val inlineMatch = inlineOptionsTail.find(cleaned)
         if (inlineMatch != null) {
             val tailNormalized = normalizeForPromptMatch(inlineMatch.groupValues[1])
-            val matchedCount = normalizedOptions.count { opt -> tailNormalized.contains(opt) }
+            val matchedCount = normalizedOptions.count { opt ->
+                val pattern = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(opt)}(?![\\p{L}\\p{N}])")
+                pattern.containsMatchIn(tailNormalized)
+            }
             if (matchedCount >= 2) {
                 cleaned = cleaned.substring(0, inlineMatch.range.first).trim()
             }
