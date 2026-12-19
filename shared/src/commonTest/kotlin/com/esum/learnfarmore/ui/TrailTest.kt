@@ -66,4 +66,45 @@ class TrailTest {
 
         assertNull(exchange.answer)
     }
+
+    @Test
+    fun preferenceExchangeHasNullConfidenceAndWrittenExchangeAttachesGrade() {
+        val pref = ToolCall("p1", TeacherTools.ASK_QUESTION, buildJsonObject {
+            put("prompt", "Which areas?")
+            put("purpose", "preference")
+            put("kind", "multi_pick")
+            putJsonArray("options") {
+                add(kotlinx.serialization.json.JsonPrimitive("A"))
+                add(kotlinx.serialization.json.JsonPrimitive("B"))
+            }
+        })
+        val written = ToolCall("w1", TeacherTools.ASK_QUESTION, buildJsonObject {
+            put("prompt", "Explain it.")
+            put("purpose", "check")
+            put("kind", "written")
+        })
+        val grade = ToolCall("g1", TeacherTools.GRADE_ANSWER, buildJsonObject {
+            put("call_id", "w1")
+            put("verdict", "correct")
+            put("got_right", "Clear and accurate.")
+        })
+
+        val items = session(
+            listOf(
+                LhMessage.Assistant("", listOf(pref)),
+                LhMessage.ToolResult("p1", json.encodeToString(LearnerAnswer.serializer(), LearnerAnswer("A, B", selections = listOf("A", "B")))),
+                LhMessage.Assistant("", listOf(written)),
+                LhMessage.ToolResult("w1", json.encodeToString(LearnerAnswer.serializer(), LearnerAnswer("Because", confidence = Confidence.CONFIDENT))),
+                LhMessage.Assistant("", listOf(grade)),
+                LhMessage.ToolResult("g1", "Graded."),
+            ),
+        ).trail(json)
+
+        assertEquals(2, items.size)
+        val prefItem = assertIs<TrailItem.Exchange>(items[0])
+        assertEquals(QuestionPurpose.PREFERENCE, prefItem.purpose)
+        assertNull(prefItem.answer?.confidence)
+        val writtenItem = assertIs<TrailItem.Exchange>(items[1])
+        assertEquals(com.esum.learnfarmore.agent.AnswerVerdict.CORRECT, writtenItem.writtenGrade?.verdict)
+    }
 }

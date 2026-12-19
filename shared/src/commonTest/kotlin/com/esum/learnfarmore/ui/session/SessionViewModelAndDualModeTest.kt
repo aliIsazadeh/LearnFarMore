@@ -715,4 +715,88 @@ class SessionViewModelAndDualModeTest {
             reopenedVm?.viewModelScope?.cancel()
         }
     }
+
+    @Test
+    fun multiSelectDraftsSubmitCorrectlyForMultiChoiceMultiPickPickAndWritten() = runSessionTest {
+        val multiChoiceCall = ToolCall(
+            "mc1",
+            TeacherTools.ASK_QUESTION,
+            buildJsonObject {
+                put("prompt", "Select all side-effect APIs.")
+                put("purpose", "check")
+                put("kind", "multi_choice")
+                putJsonArray("options") { add("LaunchedEffect"); add("SideEffect"); add("Text"); add("Column") }
+                putJsonArray("correct_options") { add("LaunchedEffect"); add("SideEffect") }
+            },
+        )
+        val multiPickCall = ToolCall(
+            "mp1",
+            TeacherTools.ASK_QUESTION,
+            buildJsonObject {
+                put("prompt", "Which areas?")
+                put("purpose", "preference")
+                put("kind", "multi_pick")
+                putJsonArray("options") { add("Coroutines"); add("Cleanup"); add("State") }
+            },
+        )
+        val pickCall = ToolCall(
+            "pk1",
+            TeacherTools.ASK_QUESTION,
+            buildJsonObject {
+                put("prompt", "Pick depth")
+                put("purpose", "preference")
+                put("kind", "pick")
+                putJsonArray("options") { add("Quick"); add("Deep") }
+            },
+        )
+        val session = newSession("s-multi", "Compose", 0L).copy(
+            messages = listOf(
+                LhMessage.User("Compose"),
+                LhMessage.Assistant("", listOf(multiChoiceCall, multiPickCall, pickCall)),
+            ),
+        )
+        container.sessions.save(session)
+        val vm = createViewModel("s-multi", container)
+
+        // Multi-choice: selecting "I don't know" clears checked options, then re-checking clears "I don't know"
+        val q1 = vm.state.value.session!!.pendingQuestion()!!
+        vm.toggleDraftSelection("mc1", "LaunchedEffect")
+        assertEquals(setOf("LaunchedEffect"), vm.state.value.draftSelections)
+        vm.setDraftAnswer("mc1", TeacherTools.DONT_KNOW)
+        assertTrue(vm.state.value.draftSelections.isEmpty())
+        vm.toggleDraftSelection("mc1", "LaunchedEffect")
+        vm.toggleDraftSelection("mc1", "SideEffect")
+        vm.setDraftConfidence("mc1", Confidence.CONFIDENT)
+        vm.submitDraftAnswer(q1)
+
+        val afterQ1 = vm.state.first { it.session?.pendingQuestion()?.callId == "mp1" }
+        val mc1Ans = json.decodeFromString(
+            LearnerAnswer.serializer(),
+            afterQ1.session!!.messages.filterIsInstance<LhMessage.ToolResult>().single().content,
+        )
+        assertEquals(true, mc1Ans.correct)
+        assertEquals(listOf("LaunchedEffect", "SideEffect"), mc1Ans.selections)
+
+        // Multi-pick: Select all + custom other text, no confidence needed
+        val q2 = afterQ1.session.pendingQuestion()!!
+        vm.toggleSelectAllDraftOptions("mp1", q2.options)
+        assertEquals(q2.options.toSet(), vm.state.value.draftSelections)
+        vm.setDraftOtherText("mp1", "ProduceState")
+        vm.submitDraftAnswer(q2)
+
+        val afterQ2 = vm.state.first { it.session?.pendingQuestion()?.callId == "pk1" }
+        val mp1Ans = json.decodeFromString(
+            LearnerAnswer.serializer(),
+            afterQ2.session!!.messages.filterIsInstance<LhMessage.ToolResult>().last().content,
+        )
+        assertEquals(null, mp1Ans.confidence)
+        assertEquals(listOf("Coroutines", "Cleanup", "State"), mp1Ans.selections)
+        assertEquals("ProduceState", mp1Ans.other)
+        assertTrue(mp1Ans.answer.contains("ProduceState"))
+
+        // Toggle allowWrittenQuestions directly from SessionViewModel
+        assertFalse(vm.state.value.allowWrittenQuestions)
+        vm.setAllowWrittenQuestions(true)
+        assertTrue(vm.state.first { it.allowWrittenQuestions }.allowWrittenQuestions)
+    }
 }

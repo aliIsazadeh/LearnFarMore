@@ -2,10 +2,12 @@ package com.esum.learnfarmore.ui.session
 
 import com.esum.learnfarmore.agent.Question
 import com.esum.learnfarmore.agent.TeacherTools
+import com.esum.learnfarmore.agent.WrittenGrade
 import com.esum.learnfarmore.agent.isStepRunMarker
 import com.esum.learnfarmore.agent.runMessages
 import com.esum.learnfarmore.agent.string
 import com.esum.learnfarmore.agent.toQuestion
+import com.esum.learnfarmore.agent.writtenGrades
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.domain.LhMessage
 import com.esum.learnfarmore.domain.Session
@@ -19,21 +21,28 @@ sealed interface TranscriptItem {
     data class Teacher(override val key: String, val text: String) : TranscriptItem
 
     /** [answer] is null while the question is still waiting for the learner. */
-    data class Asked(override val key: String, val question: Question, val answer: LearnerAnswer?) : TranscriptItem
+    data class Asked(
+        override val key: String,
+        val question: Question,
+        val answer: LearnerAnswer?,
+        val writtenGrade: WrittenGrade? = null,
+    ) : TranscriptItem
     data class Recorded(override val key: String, val statement: String) : TranscriptItem
 }
 
 /** What the learner sees; rejected tool calls, step-run markers, and bookkeeping results are hidden. */
-fun Session.transcript(json: Json): List<TranscriptItem> = buildTranscript(messages, json)
+fun Session.transcript(json: Json): List<TranscriptItem> =
+    buildTranscript(messages, json, writtenGrades = writtenGrades())
 
 /** What the learner sees inside one [StepRun] slice. */
 fun Session.transcript(json: Json, run: StepRun): List<TranscriptItem> =
-    buildTranscript(runMessages(run), json, keyPrefix = "${run.runKey}-")
+    buildTranscript(runMessages(run), json, keyPrefix = "${run.runKey}-", writtenGrades = writtenGrades())
 
 private fun buildTranscript(
     messages: List<LhMessage>,
     json: Json,
     keyPrefix: String = "",
+    writtenGrades: Map<String, WrittenGrade> = emptyMap(),
 ): List<TranscriptItem> {
     val results = messages.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
     return buildList {
@@ -56,7 +65,7 @@ private fun buildTranscript(
                                 if (pendingEmitted) return@forEach
                                 pendingEmitted = true
                             }
-                            add(TranscriptItem.Asked(key, question, answer))
+                            add(TranscriptItem.Asked(key, question, answer, writtenGrades[question.callId]))
                         } else if (call.name == TeacherTools.RECORD_PROPOSITION && result != null) {
                             call.arguments.string("statement")?.let { add(TranscriptItem.Recorded(key, it)) }
                         }

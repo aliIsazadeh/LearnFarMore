@@ -1,6 +1,7 @@
 package com.esum.learnfarmore.ui.lesson
 
 import com.esum.learnfarmore.agent.Question
+import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.agent.SessionStatus
 import com.esum.learnfarmore.ui.session.AnswerFeedback
 import com.esum.learnfarmore.ui.session.TranscriptItem
@@ -62,7 +63,7 @@ fun buildFocusCards(items: List<TranscriptItem>): List<FocusCard> {
             is TranscriptItem.Asked -> {
                 val prevFeedback = if (item.answer == null) {
                     lastAnsweredInBatch?.let { prev ->
-                        prev.answer?.let { answerFeedback(prev.question, it) }
+                        prev.answer?.let { answerFeedback(prev.question, it, prev.writtenGrade) }
                     }
                 } else {
                     null
@@ -121,11 +122,14 @@ fun FocusDeckState.syncWith(items: List<TranscriptItem>): FocusDeckState {
         previousCurrent.key == updatedCurrent.key &&
         previousItem is TranscriptItem.Asked && previousItem.answer == null &&
         updatedItem is TranscriptItem.Asked && updatedItem.answer != null
-    val currentJustAnsweredWrong = currentJustAnswered &&
+    val currentJustAnsweredWritten = currentJustAnswered &&
+        updatedItem.question.kind == QuestionKind.WRITTEN
+    val currentJustAnsweredWrongChoice = currentJustAnswered &&
+        (updatedItem.question.kind == QuestionKind.CHOICE || updatedItem.question.kind == QuestionKind.MULTI_CHOICE) &&
         (updatedItem.answer.correct == false ||
-            answerFeedback(updatedItem.question, updatedItem.answer)?.correct == false)
+            answerFeedback(updatedItem.question, updatedItem.answer, updatedItem.writtenGrade)?.correct == false)
     val nextPendingReviewKey = when {
-        currentJustAnsweredWrong -> updatedCurrent.key
+        currentJustAnsweredWritten || currentJustAnsweredWrongChoice -> updatedCurrent.key
         pendingReviewCardKey != null && newCards.getOrNull(currentIndex)?.key == pendingReviewCardKey -> pendingReviewCardKey
         else -> null
     }
@@ -176,6 +180,11 @@ fun FocusDeckState.jumpTo(index: Int): FocusDeckState {
     )
 }
 
+fun FocusDeckState.isAwaitingWrittenGrade(): Boolean {
+    val item = currentCard?.item as? TranscriptItem.Asked ?: return false
+    return item.question.kind == QuestionKind.WRITTEN && item.answer != null && item.writtenGrade == null
+}
+
 sealed interface FocusBottomBarMode {
     data object Thinking : FocusBottomBarMode
     data class Error(val message: String, val missingKey: Boolean) : FocusBottomBarMode
@@ -184,6 +193,7 @@ sealed interface FocusBottomBarMode {
     data class AnsweredFeedback(
         val feedback: AnswerFeedback?,
         val waitingForTeacher: Boolean,
+        val checkingWrittenAnswer: Boolean = false,
     ) : FocusBottomBarMode
     data object Composer : FocusBottomBarMode
     data object Continue : FocusBottomBarMode
@@ -204,9 +214,11 @@ fun resolveFocusBottomBar(
     }
     val cardItem = deck.currentCard?.item
     if (cardItem is TranscriptItem.Asked && cardItem.answer != null && running) {
+        val checkingWritten = cardItem.question.kind == QuestionKind.WRITTEN && cardItem.writtenGrade == null
         return FocusBottomBarMode.AnsweredFeedback(
-            feedback = answerFeedback(cardItem.question, cardItem.answer),
+            feedback = answerFeedback(cardItem.question, cardItem.answer, cardItem.writtenGrade),
             waitingForTeacher = true,
+            checkingWrittenAnswer = checkingWritten,
         )
     }
     if (running) {

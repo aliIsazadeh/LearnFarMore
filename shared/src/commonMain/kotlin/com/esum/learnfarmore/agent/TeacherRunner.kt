@@ -86,7 +86,7 @@ class TeacherRunner(
                     }
                     val bgModel = provider.backgroundModel()
                     val bgClient = clientFor(provider.copy(model = bgModel), apiKey)
-                    val stats = stepStats(session.gradedAnswersInRun(run, json))
+                    val stats = stepStatsForGraded(session.gradedStepAnswersInRun(run, json))
                     val result = try {
                         StepDebriefer(bgClient).debrief(session, run, stats)
                     } catch (e: CancellationException) {
@@ -293,7 +293,7 @@ class TeacherRunner(
 
         var debriefError: String? = null
         if (closedRun != null) {
-            val stats = stepStats(turn.session.gradedAnswersInRun(closedRun, json))
+            val stats = stepStatsForGraded(turn.session.gradedStepAnswersInRun(closedRun, json))
             val debriefResult = runCatching {
                 withBackgroundFallback(teacherClient, backgroundClient) { bg ->
                     StepDebriefer(bg).debrief(turn.session, closedRun, stats)
@@ -351,7 +351,13 @@ class TeacherRunner(
     ): TeachingState {
         return try {
             var lastSavedGraph = graph.graph.value
-            TeachingAgent(client, clock, maxProbes = maxProbes, json = json)
+            TeachingAgent(
+                client = client,
+                clock = clock,
+                maxProbes = maxProbes,
+                json = json,
+                allowWrittenQuestions = provider.allowWrittenQuestions,
+            )
                 .run(
                     initial = TeachingState(session, lastSavedGraph, labels),
                     onStreamDelta = onStreamDelta,
