@@ -452,7 +452,7 @@ object StringsFa : AppStrings {
         "$correct از $graded سنجش درست"
 
     override fun a11yStreakAnswered(answered: Int) = "$answered پرسش پاسخ داده شد"
-    override fun a11yStreakZeroOfTotal(total: Int) = "۰ از $total سنجش پاسخ داده شده"
+    override fun a11yStreakZeroOfTotal(total: Int) = "0 از $total سنجش پاسخ داده شده"
     override val a11yStreakNoChecks = "هنوز سنجشی نیست"
     override fun a11yMasteryPercentAndKnowledge(percent: Int, knowledgeLabel: String) =
         "تسلط: $percent٪، $knowledgeLabel"

@@ -182,7 +182,7 @@ private fun GitHubSyncSection(viewModel: SettingsViewModel) {
     )
     if (!sync.connected) {
         if (sync.userCode.isNotBlank()) {
-            Text(strings.studyGitHubEnterCode(sync.userCode), style = MaterialTheme.typography.titleMedium)
+            Text(strings.studyGitHubEnterCode(isolateLtr(sync.userCode)), style = MaterialTheme.typography.titleMedium)
             Button(onClick = { uriHandler.openUri(sync.verificationUri) }, modifier = Modifier.fillMaxWidth()) {
                 Text(strings.studyGitHubOpen)
             }
@@ -216,7 +216,7 @@ private fun GitHubSyncSection(viewModel: SettingsViewModel) {
         }
         sync.lastSyncedAt?.let {
             Text(
-                strings.studyGitHubLastSynced(Instant.fromEpochMilliseconds(it).toString()),
+                strings.studyGitHubLastSynced(isolateLtr(Instant.fromEpochMilliseconds(it).toString())),
                 style = MaterialTheme.typography.bodySmall,
             )
         }

@@ -70,6 +70,7 @@ fun App(container: AppContainer) {
             fontScale = settings.fontSize.scale,
             themeStyle = settings.themeStyle,
             normalAccentColor = settings.normalAccentColor,
+            language = settings.language,
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),

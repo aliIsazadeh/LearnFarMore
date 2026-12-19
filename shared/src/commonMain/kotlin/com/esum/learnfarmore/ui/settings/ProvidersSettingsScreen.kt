@@ -149,7 +149,7 @@ internal fun ProvidersSettingsScreen(
             onDismissRequest = { pendingDeleteToken = null },
             title = { Text(strings.providersRemoveTitle) },
             text = {
-                val hintPart = token.keyHint.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                val hintPart = token.keyHint.takeIf { it.isNotBlank() }?.let { " (${isolateLtr(it)})" }.orEmpty()
                 Text(strings.providersRemoveBody("${tokenDisplayTitle(token, strings)}$hintPart"))
             },
             confirmButton = {

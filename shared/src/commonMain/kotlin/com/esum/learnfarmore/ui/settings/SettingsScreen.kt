@@ -257,7 +257,7 @@ internal fun isolateLtr(value: String): String =
     if (value.isEmpty()) value else "\u2066$value\u2069"
 
 internal fun tokenDetails(token: SavedToken, strings: AppStrings = StringsEn): String =
-    listOf(isolateLtr(token.keyHint.trim()), token.baseUrl.trim())
+    listOf(isolateLtr(token.keyHint.trim()), isolateLtr(token.baseUrl.trim()))
         .filter { it.isNotEmpty() }
         .joinToString(" • ")
         .ifEmpty { strings.settingsSavedKeyFallback }

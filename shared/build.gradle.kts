@@ -28,6 +28,10 @@ kotlin {
             jvmTarget = JvmTarget.JVM_11
         }
 
+        androidResources {
+            enable = true
+        }
+
         withHostTestBuilder {}
     }
 
@@ -44,6 +48,7 @@ kotlin {
             implementation(libs.multiplatform.settings)
         }
         commonMain.dependencies {
+            implementation(libs.compose.components.resources)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -63,4 +68,9 @@ kotlin {
             implementation(libs.ktor.client.mock)
         }
     }
+}
+
+compose.resources {
+    publicResClass = false
+    packageOfResClass = "com.esum.learnfarmore.shared.resources"
 }
