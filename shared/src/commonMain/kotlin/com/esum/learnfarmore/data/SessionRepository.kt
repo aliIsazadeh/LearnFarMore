@@ -1,6 +1,7 @@
 package com.esum.learnfarmore.data
 
 import com.esum.learnfarmore.domain.Session
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,13 +12,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class SessionRepository(private val store: JsonFileStore) {
+class SessionRepository(
+    private val store: JsonFileStore,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
 
     private val mutex = Mutex()
     private val _sessions = MutableStateFlow<List<Session>>(emptyList())
     val sessions: StateFlow<List<Session>> = _sessions.asStateFlow()
 
-    suspend fun load() = withContext(Dispatchers.IO) {
+    suspend fun load() = withContext(ioDispatcher) {
         mutex.withLock {
             _sessions.value = store.list(DIRECTORY)
                 .filter { it.endsWith(EXTENSION) }
@@ -28,7 +32,7 @@ class SessionRepository(private val store: JsonFileStore) {
 
     fun get(id: String): Session? = _sessions.value.firstOrNull { it.id == id }
 
-    suspend fun save(session: Session) = withContext(Dispatchers.IO) {
+    suspend fun save(session: Session) = withContext(ioDispatcher) {
         mutex.withLock {
             store.write(fileName(session.id), Session.serializer(), session)
             _sessions.update { current ->
@@ -37,7 +41,7 @@ class SessionRepository(private val store: JsonFileStore) {
         }
     }
 
-    suspend fun delete(id: String) = withContext(Dispatchers.IO) {
+    suspend fun delete(id: String) = withContext(ioDispatcher) {
         mutex.withLock {
             store.delete(fileName(id))
             _sessions.update { current -> current.filterNot { it.id == id } }

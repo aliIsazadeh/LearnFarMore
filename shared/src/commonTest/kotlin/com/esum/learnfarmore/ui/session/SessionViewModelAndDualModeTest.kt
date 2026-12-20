@@ -73,9 +73,10 @@ class SessionViewModelAndDualModeTest {
         override fun remove(name: String) { values.remove(name) }
     }
 
+    private val testDispatcher = UnconfinedTestDispatcher()
     private val storePath = Path(SystemTemporaryDirectory, "lh-ui-test-${Uuid.random()}")
     private val secrets = MemorySecrets("api_key_anthropic" to "test-key")
-    private val container = AppContainer(storePath.toString(), secrets)
+    private val container = AppContainer(storePath.toString(), secrets, ioDispatcher = testDispatcher)
     private val json = container.json
     private val createdViewModels = mutableListOf<SessionViewModel>()
 
@@ -84,7 +85,16 @@ class SessionViewModelAndDualModeTest {
         targetContainer: AppContainer = container,
         tangentClientFor: (ProviderSettings, String) -> ModelClient = targetContainer::modelClient,
     ): SessionViewModel =
-        SessionViewModel(sessionId, targetContainer, tangentClientFor).also { createdViewModels += it }
+        SessionViewModel(
+            sessionId = sessionId,
+            sessions = targetContainer.sessions,
+            graph = targetContainer.graph,
+            settings = targetContainer.settings,
+            teacher = targetContainer.teacher,
+            json = targetContainer.json,
+            clock = targetContainer.clock,
+            tangentClientFor = tangentClientFor,
+        ).also { createdViewModels += it }
 
     private fun runSessionTest(block: suspend TestScope.() -> Unit) = runTest {
         try {
@@ -99,7 +109,7 @@ class SessionViewModelAndDualModeTest {
 
     @BeforeTest
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(testDispatcher)
     }
 
     @AfterTest
@@ -362,6 +372,7 @@ class SessionViewModelAndDualModeTest {
             Path(SystemTemporaryDirectory, "lh-ui-stream-${Uuid.random()}").toString(),
             MemorySecrets("api_key_anthropic" to "test-key"),
             HttpClient(engine),
+            ioDispatcher = testDispatcher,
         )
         streamingContainer.sessions.save(newSession("s-stream", "Tides", 0L))
 
@@ -469,6 +480,7 @@ class SessionViewModelAndDualModeTest {
         val noKeyContainer = AppContainer(
             Path(SystemTemporaryDirectory, "lh-ui-nokey-${Uuid.random()}").toString(),
             MemorySecrets(),
+            ioDispatcher = testDispatcher,
         )
         val initialMessages = listOf(
             LhMessage.User("I want to understand: Why is the sky blue?"),
@@ -619,6 +631,7 @@ class SessionViewModelAndDualModeTest {
             Path(SystemTemporaryDirectory, "lh-ui-batch-${Uuid.random()}").toString(),
             MemorySecrets("api_key_anthropic" to "test-key"),
             HttpClient(engine),
+            ioDispatcher = testDispatcher,
         )
         fun mcqCall(id: String, prompt: String, correct: String) = ToolCall(
             id = id,

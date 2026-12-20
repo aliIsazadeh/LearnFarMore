@@ -108,207 +108,24 @@ class TeachingAgent(
 
     internal fun apply(state: TeachingState, rawReply: ModelReply): TeachingState {
         val reply = withUniqueCallIds(rawReply, state.session.messages)
-        var plan = state.session.plan
-        val teaching = state.session.isTeaching()
-        val practice = state.session.isPractice()
-        val openRun = if (!practice) state.session.openStepRun() else null
-        var closedRun: StepRun? = null
-        var closeReason: StepCloseReason? = null
-        var stepQuestions = if (openRun != null) state.session.questionsInRun(openRun) else 0
-        var probeSummary: String? = null
-        var practiceResults = state.session.practiceResults
-        var graph = state.graph
-        var acceptedQuestions = 0
-        var acceptedWritten = false
-        var batchingChecks = false
-        val marksStepDoneInTurn = teaching && !practice && reply.toolCalls.any { call ->
-            call.name == TeacherTools.SET_STEP_STATUS &&
-                call.arguments.string("status").equals("done", ignoreCase = true)
-        }
-        var probes = state.session.messages.filterIsInstance<LhMessage.Assistant>()
-            .flatMap { it.toolCalls }.count { it.toQuestion()?.purpose == QuestionPurpose.PROBE }
+        val turn = TurnState.from(state, reply)
         val results = mutableListOf<LhMessage.ToolResult>()
-        val resultByCallId = state.session.messages.filterIsInstance<LhMessage.ToolResult>().associateBy { it.callId }
-        val answeredIds = resultByCallId.keys
-        val answeredWrittenIds = state.session.messages.filterIsInstance<LhMessage.Assistant>()
-            .flatMap { it.toolCalls }
-            .filter { call ->
-                call.toQuestion()?.kind == QuestionKind.WRITTEN &&
-                    resultByCallId[call.id]?.isError == false
-            }
-            .mapTo(HashSet()) { it.id }
-        val alreadyGradedIds = state.session.writtenGrades().keys
-        val gradedInTurn = mutableSetOf<String>()
-        val priorPracticeQuestions = state.session.messages.filterIsInstance<LhMessage.Assistant>()
-            .flatMap { it.toolCalls }
-            .mapNotNull { it.toQuestion() }
-            .count { it.purpose == QuestionPurpose.PRACTICE && it.callId in answeredIds }
-        val practiceScoreCallsInTurn = reply.toolCalls.count { it.name == TeacherTools.RECORD_PRACTICE_RESULT }
-        val scoredPropsInTurn = mutableSetOf<String>()
 
         reply.toolCalls.forEach { call ->
             val question = call.toQuestion()
             if (question != null) {
-                when {
-                    closedRun != null || marksStepDoneInTurn ->
-                        results += LhMessage.ToolResult(call.id, "Step finished. Stop.", isError = true)
-                    probeSummary != null ->
-                        results += LhMessage.ToolResult(call.id, "Probing finished. Do not ask more questions.", isError = true)
-                    teaching && !practice && openRun == null && plan.isEmpty() ->
-                        results += LhMessage.ToolResult(call.id, "Call set_plan first before asking questions.", isError = true)
-                    openRun != null && question.purpose != QuestionPurpose.PREFERENCE && stepQuestions >= maxStepQuestions -> {
-                        results += LhMessage.ToolResult(call.id, "Question limit reached for this step. Wrapping up.", isError = true)
-                        if (acceptedQuestions == 0) {
-                            closedRun = openRun
-                            closeReason = StepCloseReason.QUESTION_CAP
-                        }
-                    }
-                    acceptedQuestions > 0 && (acceptedWritten || question.kind == QuestionKind.WRITTEN) ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. Ask a written question on its own.", isError = true)
-                    acceptedQuestions > 0 && (!batchingChecks || question.purpose != QuestionPurpose.CHECK) ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. Ask one question at a time and wait for its answer.", isError = true)
-                    acceptedQuestions >= MAX_BATCH_QUESTIONS ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. Ask at most $MAX_BATCH_QUESTIONS check questions in one turn.", isError = true)
-                    question.kind == QuestionKind.WRITTEN && !allowWrittenQuestions ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. The learner answers by tapping; ask this as multiple choice.", isError = true)
-                    practice && question.purpose != QuestionPurpose.PRACTICE &&
-                        !(question.purpose == QuestionPurpose.PREFERENCE && question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK)) ->
-                        results += LhMessage.ToolResult(call.id, "In practice, ask_question must use purpose practice or preference.", isError = true)
-                    !practice && question.purpose == QuestionPurpose.PRACTICE ->
-                        results += LhMessage.ToolResult(call.id, "purpose practice is only for practice sessions.", isError = true)
-                    question.purpose == QuestionPurpose.PREFERENCE && question.kind !in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. Preference questions must use kind pick or multi_pick.", isError = true)
-                    question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) && question.purpose == QuestionPurpose.CHECK ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. A check question must be gradable; use choice or multi_choice.", isError = true)
-                    question.kind != QuestionKind.WRITTEN && QuestionSanitizer.hasDuplicateOptions(question.options) ->
-                        results += LhMessage.ToolResult(
-                            call.id,
-                            "Not shown. Every option must be distinct — do not repeat the same option text.",
-                            isError = true,
-                        )
-                    question.kind in listOf(QuestionKind.PICK, QuestionKind.MULTI_PICK) && question.options.size < 2 ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. Pick questions need at least two options.", isError = true)
-                    question.kind == QuestionKind.CHOICE && (question.options.size < 2 || question.correctOption == null) ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. A multiple-choice question needs at least two distinct options and correct_option: the exact text of the one correct option, copied from options.", isError = true)
-                    question.kind == QuestionKind.MULTI_CHOICE && (question.options.size < 2 || question.correctOptions.size < 2) ->
-                        results += LhMessage.ToolResult(call.id, "Not shown. A multi_choice question needs at least two correct_options copied from options.", isError = true)
-                    question.kind == QuestionKind.MULTI_CHOICE && call.unmatchedMultiCorrectOptions().isNotEmpty() ->
-                        results += LhMessage.ToolResult(
-                            call.id,
-                            "Not shown. Every entry in correct_options must match an option exactly. Unmatched: ${call.unmatchedMultiCorrectOptions().joinToString(", ")}.",
-                            isError = true,
-                        )
-                    question.purpose == QuestionPurpose.PROBE && maxProbes != null && probes >= maxProbes ->
-                        results += LhMessage.ToolResult(call.id, "Probing is finished. Call probe_done now with your summary.", isError = true)
-                    practice && state.session.practiceTargets.any { target ->
-                        val statement = state.graph.byId(target)?.statement.orEmpty()
-                        statement.isNotBlank() && question.prompt.contains(statement, ignoreCase = true)
-                    } -> results += LhMessage.ToolResult(call.id, "Do not name the target proposition in the problem.", isError = true)
-                    else -> {
-                        if (acceptedQuestions == 0) {
-                            acceptedWritten = question.kind == QuestionKind.WRITTEN
-                            batchingChecks = teaching && !practice &&
-                                question.purpose == QuestionPurpose.CHECK &&
-                                question.kind in listOf(QuestionKind.CHOICE, QuestionKind.MULTI_CHOICE)
-                        }
-                        acceptedQuestions++
-                        if (question.purpose == QuestionPurpose.PROBE) probes++
-                        if (openRun != null && question.purpose != QuestionPurpose.PREFERENCE) stepQuestions++
-                    }
-                }
+                handleAskQuestion(call, question, turn)?.let { results += it }
                 return@forEach
             }
             val outcome = when (call.name) {
-                TeacherTools.GRADE_ANSWER -> {
-                    val grade = call.toWrittenGrade()
-                    when {
-                        grade == null -> Outcome.error("grade_answer needs call_id and verdict (correct, partial, or incorrect).")
-                        grade.callId !in answeredWrittenIds -> Outcome.error("call_id must match an answered written question.")
-                        grade.callId in alreadyGradedIds || !gradedInTurn.add(grade.callId) ->
-                            Outcome.error("Question ${grade.callId} has already been graded.")
-                        else -> Outcome("Graded.")
-                    }
-                }
-                TeacherTools.PROBE_DONE -> when {
-                    practice -> Outcome.error("probe_done is not used in practice.")
-                    teaching -> Outcome.error("Probing is already finished. Teach from the summary you were given.")
-                    acceptedQuestions > 0 || probeSummary != null -> Outcome.error("Call probe_done alone (or with grade_answer), once, without a question.")
-                    call.arguments.string("summary").isNullOrBlank() -> Outcome.error("probe_done needs a non-empty summary.")
-                    else -> Outcome("Probing finished. A teacher takes over.").also { probeSummary = call.arguments.string("summary")?.trim() }
-                }
-                TeacherTools.SET_PLAN, TeacherTools.SET_STEP_STATUS -> when {
-                    practice -> Outcome.error("Practice sessions do not use a lesson plan.")
-                    !teaching -> Outcome.error("Finish probing first: call probe_done with your summary.")
-                    call.name == TeacherTools.SET_PLAN -> setPlan(call, plan).also { outcome ->
-                        if (!outcome.isError && outcome.plan != null) {
-                            plan = outcome.plan
-                            if (openRun != null && plan.none { it.id == openRun.stepId }) {
-                                closedRun = openRun
-                                closeReason = StepCloseReason.REPLANNED
-                            }
-                        }
-                    }
-                    else -> {
-                        val targetId = call.arguments.string("step_id")
-                        if (openRun != null && targetId != openRun.stepId) {
-                            Outcome.error("Only the current step ${openRun.stepId} may be updated right now.")
-                        } else {
-                            setStepStatus(call, plan).also { outcome ->
-                                if (!outcome.isError && outcome.plan != null) {
-                                    plan = outcome.plan
-                                    if (openRun != null &&
-                                        call.arguments.string("status").equals("done", ignoreCase = true)
-                                    ) {
-                                        closedRun = openRun
-                                        closeReason = StepCloseReason.TEACHER_DONE
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                TeacherTools.GRADE_ANSWER -> handleGradeAnswer(call, turn)
+                TeacherTools.PROBE_DONE -> handleProbeDone(call, turn)
+                TeacherTools.SET_PLAN, TeacherTools.SET_STEP_STATUS -> handlePlanOrStepStatus(call, turn)
                 TeacherTools.NOTE_LEARNER_MODEL ->
                     if (call.arguments.string("note").isNullOrBlank()) Outcome.error("A note needs text.") else Outcome("Noted.")
-                TeacherTools.GIVE_HINT -> when {
-                    !practice -> Outcome.error("give_hint is only for practice sessions.")
-                    priorPracticeQuestions == 0 -> Outcome.error("Give a hint only after the learner has answered a practice problem.")
-                    call.arguments.string("hint").isNullOrBlank() -> Outcome.error("A hint needs text.")
-                    else -> Outcome("Hint shown.")
-                }
-                TeacherTools.RECORD_PRACTICE_RESULT -> when {
-                    !practice -> Outcome.error("record_practice_result is only for practice sessions.")
-                    else -> recordPractice(call, state.session, graph).also { recorded ->
-                        if (!recorded.isError) {
-                            val id = call.arguments.string("proposition_id")!!.trim()
-                            val passed = call.arguments.string("outcome").equals("passed", ignoreCase = true)
-                            val outcomeEnum = if (passed) PracticeOutcome.PASSED else PracticeOutcome.FAILED
-                            practiceResults = practiceResults.filterNot { it.propositionId == id } +
-                                PracticeResult(id, outcomeEnum)
-                            if (scoredPropsInTurn.add(id) && shouldUpdateReview(state.session.messages, id)) {
-                                graph.byId(id)?.let { proposition ->
-                                    val confidence = if (practiceScoreCallsInTurn == 1) {
-                                        latestPracticeAnswerConfidence(state.session.messages)
-                                    } else {
-                                        null
-                                    }
-                                    val updatedReview = ReviewScheduler.nextReviewState(
-                                        current = proposition.review,
-                                        outcome = outcomeEnum,
-                                        confidence = confidence,
-                                        now = clock(),
-                                    )
-                                    graph = graph.withUpdatedReview(id, updatedReview)
-                                }
-                            }
-                        }
-                    }
-                }
-                TeacherTools.LIST_SESSIONS, TeacherTools.LIST_PROPOSITIONS -> when {
-                    teaching && !practice -> Outcome.error("Graph lookup tools are not available while teaching.")
-                    call.name == TeacherTools.LIST_SESSIONS ->
-                        Outcome(GraphLookup.listSessions(graph, state.sessionLabels))
-                    else -> Outcome(GraphLookup.listPropositions(graph, call.arguments.string("session_id").orEmpty()))
-                }
+                TeacherTools.GIVE_HINT -> handleGiveHint(call, turn)
+                TeacherTools.RECORD_PRACTICE_RESULT -> handleRecordPracticeResult(call, turn)
+                TeacherTools.LIST_SESSIONS, TeacherTools.LIST_PROPOSITIONS -> handleGraphLookup(call, turn)
                 TeacherTools.ASK_QUESTION -> Outcome.error("A question needs a non-empty prompt.")
                 else -> Outcome.error("Unknown tool: ${call.name}")
             }
@@ -316,24 +133,245 @@ class TeachingAgent(
         }
 
         val messages = state.session.messages + LhMessage.Assistant(reply.text, reply.toolCalls) + results
-        val handoff = probeSummary
+        val handoff = turn.probeSummary
         var session = state.session.copy(
             messages = messages,
-            plan = plan,
+            plan = turn.plan,
             updatedAt = clock(),
             phase = if (handoff != null) SessionPhase.TEACHING else state.session.phase,
             probeSummary = handoff ?: state.session.probeSummary,
             teachingFrom = if (handoff != null) messages.size else state.session.teachingFrom,
-            practiceResults = practiceResults,
+            practiceResults = turn.practiceResults,
         )
-        closedRun?.let { runToClose ->
+        turn.closedRun?.let { runToClose ->
             session = session.withStepRunClosed(
                 run = runToClose,
                 now = clock(),
-                reason = closeReason ?: StepCloseReason.TEACHER_DONE,
+                reason = turn.closeReason ?: StepCloseReason.TEACHER_DONE,
             )
         }
-        return TeachingState(session, graph, state.sessionLabels)
+        return TeachingState(session, turn.graph, state.sessionLabels)
+    }
+
+    private fun handleAskQuestion(
+        call: ToolCall,
+        question: Question,
+        turn: TurnState,
+    ): LhMessage.ToolResult? {
+        val validation = QuestionValidator.validate(
+            call = call,
+            question = question,
+            ctx = QuestionValidationContext(
+                teaching = turn.teaching,
+                practice = turn.practice,
+                hasOpenRun = turn.openRun != null,
+                planIsEmpty = turn.plan.isEmpty(),
+                hasClosedRun = turn.closedRun != null,
+                marksStepDoneInTurn = turn.marksStepDoneInTurn,
+                probeFinished = turn.probeSummary != null,
+                stepQuestions = turn.stepQuestions,
+                maxStepQuestions = maxStepQuestions,
+                acceptedQuestions = turn.acceptedQuestions,
+                acceptedWritten = turn.acceptedWritten,
+                batchingChecks = turn.batchingChecks,
+                maxBatchQuestions = MAX_BATCH_QUESTIONS,
+                allowWrittenQuestions = allowWrittenQuestions,
+                probes = turn.probes,
+                maxProbes = maxProbes,
+                practiceTargets = turn.session.practiceTargets,
+                graph = turn.graph,
+            ),
+        )
+        return when (validation) {
+            is QuestionValidationResult.Rejected -> {
+                if (validation.closesRunForCap) {
+                    turn.closedRun = turn.openRun
+                    turn.closeReason = StepCloseReason.QUESTION_CAP
+                }
+                LhMessage.ToolResult(call.id, validation.message, isError = true)
+            }
+            QuestionValidationResult.Accepted -> {
+                if (turn.acceptedQuestions == 0) {
+                    turn.acceptedWritten = question.kind == QuestionKind.WRITTEN
+                    turn.batchingChecks = turn.teaching && !turn.practice &&
+                        question.purpose == QuestionPurpose.CHECK &&
+                        question.kind in listOf(QuestionKind.CHOICE, QuestionKind.MULTI_CHOICE)
+                }
+                turn.acceptedQuestions++
+                if (question.purpose == QuestionPurpose.PROBE) turn.probes++
+                if (turn.openRun != null && question.purpose != QuestionPurpose.PREFERENCE) turn.stepQuestions++
+                null
+            }
+        }
+    }
+
+    private fun handleGradeAnswer(call: ToolCall, turn: TurnState): Outcome {
+        val grade = call.toWrittenGrade()
+        return when {
+            grade == null -> Outcome.error("grade_answer needs call_id and verdict (correct, partial, or incorrect).")
+            grade.callId !in turn.answeredWrittenIds -> Outcome.error("call_id must match an answered written question.")
+            grade.callId in turn.alreadyGradedIds || !turn.gradedInTurn.add(grade.callId) ->
+                Outcome.error("Question ${grade.callId} has already been graded.")
+            else -> Outcome("Graded.")
+        }
+    }
+
+    private fun handleProbeDone(call: ToolCall, turn: TurnState): Outcome = when {
+        turn.practice -> Outcome.error("probe_done is not used in practice.")
+        turn.teaching -> Outcome.error("Probing is already finished. Teach from the summary you were given.")
+        turn.acceptedQuestions > 0 || turn.probeSummary != null ->
+            Outcome.error("Call probe_done alone (or with grade_answer), once, without a question.")
+        call.arguments.string("summary").isNullOrBlank() ->
+            Outcome.error("probe_done needs a non-empty summary.")
+        else -> Outcome("Probing finished. A teacher takes over.")
+            .also { turn.probeSummary = call.arguments.string("summary")?.trim() }
+    }
+
+    private fun handlePlanOrStepStatus(call: ToolCall, turn: TurnState): Outcome = when {
+        turn.practice -> Outcome.error("Practice sessions do not use a lesson plan.")
+        !turn.teaching -> Outcome.error("Finish probing first: call probe_done with your summary.")
+        call.name == TeacherTools.SET_PLAN -> setPlan(call, turn.plan).also { outcome ->
+            if (!outcome.isError && outcome.plan != null) {
+                turn.plan = outcome.plan
+                if (turn.openRun != null && turn.plan.none { it.id == turn.openRun.stepId }) {
+                    turn.closedRun = turn.openRun
+                    turn.closeReason = StepCloseReason.REPLANNED
+                }
+            }
+        }
+        else -> {
+            val targetId = call.arguments.string("step_id")
+            if (turn.openRun != null && targetId != turn.openRun.stepId) {
+                Outcome.error("Only the current step ${turn.openRun.stepId} may be updated right now.")
+            } else {
+                setStepStatus(call, turn.plan).also { outcome ->
+                    if (!outcome.isError && outcome.plan != null) {
+                        turn.plan = outcome.plan
+                        if (turn.openRun != null &&
+                            call.arguments.string("status").equals("done", ignoreCase = true)
+                        ) {
+                            turn.closedRun = turn.openRun
+                            turn.closeReason = StepCloseReason.TEACHER_DONE
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleGiveHint(call: ToolCall, turn: TurnState): Outcome = when {
+        !turn.practice -> Outcome.error("give_hint is only for practice sessions.")
+        turn.priorPracticeQuestions == 0 -> Outcome.error("Give a hint only after the learner has answered a practice problem.")
+        call.arguments.string("hint").isNullOrBlank() -> Outcome.error("A hint needs text.")
+        else -> Outcome("Hint shown.")
+    }
+
+    private fun handleRecordPracticeResult(call: ToolCall, turn: TurnState): Outcome = when {
+        !turn.practice -> Outcome.error("record_practice_result is only for practice sessions.")
+        else -> recordPractice(call, turn.session, turn.graph).also { recorded ->
+            if (!recorded.isError) {
+                val id = call.arguments.string("proposition_id")!!.trim()
+                val passed = call.arguments.string("outcome").equals("passed", ignoreCase = true)
+                val outcomeEnum = if (passed) PracticeOutcome.PASSED else PracticeOutcome.FAILED
+                turn.practiceResults = turn.practiceResults.filterNot { it.propositionId == id } +
+                    PracticeResult(id, outcomeEnum)
+                if (turn.scoredPropsInTurn.add(id) && shouldUpdateReview(turn.session.messages, id)) {
+                    turn.graph.byId(id)?.let { proposition ->
+                        val confidence = if (turn.practiceScoreCallsInTurn == 1) {
+                            latestPracticeAnswerConfidence(turn.session.messages)
+                        } else {
+                            null
+                        }
+                        val updatedReview = ReviewScheduler.nextReviewState(
+                            current = proposition.review,
+                            outcome = outcomeEnum,
+                            confidence = confidence,
+                            now = clock(),
+                        )
+                        turn.graph = turn.graph.withUpdatedReview(id, updatedReview)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleGraphLookup(call: ToolCall, turn: TurnState): Outcome = when {
+        turn.teaching && !turn.practice -> Outcome.error("Graph lookup tools are not available while teaching.")
+        call.name == TeacherTools.LIST_SESSIONS ->
+            Outcome(GraphLookup.listSessions(turn.graph, turn.sessionLabels))
+        else -> Outcome(GraphLookup.listPropositions(turn.graph, call.arguments.string("session_id").orEmpty()))
+    }
+
+    private class TurnState(
+        val session: Session,
+        val sessionLabels: Map<String, String>,
+        val teaching: Boolean,
+        val practice: Boolean,
+        val openRun: StepRun?,
+        val marksStepDoneInTurn: Boolean,
+        val answeredWrittenIds: Set<String>,
+        val alreadyGradedIds: Set<String>,
+        val priorPracticeQuestions: Int,
+        val practiceScoreCallsInTurn: Int,
+        var plan: List<PlanStep>,
+        var stepQuestions: Int,
+        var practiceResults: List<PracticeResult>,
+        var graph: KnowledgeGraph,
+        var probes: Int,
+        var closedRun: StepRun? = null,
+        var closeReason: StepCloseReason? = null,
+        var probeSummary: String? = null,
+        var acceptedQuestions: Int = 0,
+        var acceptedWritten: Boolean = false,
+        var batchingChecks: Boolean = false,
+        val gradedInTurn: MutableSet<String> = mutableSetOf(),
+        val scoredPropsInTurn: MutableSet<String> = mutableSetOf(),
+    ) {
+        companion object {
+            fun from(state: TeachingState, reply: ModelReply): TurnState {
+                val teaching = state.session.isTeaching()
+                val practice = state.session.isPractice()
+                val openRun = if (!practice) state.session.openStepRun() else null
+                val resultByCallId = state.session.messages
+                    .filterIsInstance<LhMessage.ToolResult>()
+                    .associateBy { it.callId }
+                val answeredIds = resultByCallId.keys
+                val assistantCalls = state.session.messages
+                    .filterIsInstance<LhMessage.Assistant>()
+                    .flatMap { it.toolCalls }
+                val answeredWrittenIds = assistantCalls
+                    .filter { call ->
+                        call.toQuestion()?.kind == QuestionKind.WRITTEN &&
+                            resultByCallId[call.id]?.isError == false
+                    }
+                    .mapTo(HashSet()) { it.id }
+                val marksStepDoneInTurn = teaching && !practice && reply.toolCalls.any { call ->
+                    call.name == TeacherTools.SET_STEP_STATUS &&
+                        call.arguments.string("status").equals("done", ignoreCase = true)
+                }
+                val probes = assistantCalls.count { it.toQuestion()?.purpose == QuestionPurpose.PROBE }
+                val priorPracticeQuestions = assistantCalls
+                    .mapNotNull { it.toQuestion() }
+                    .count { it.purpose == QuestionPurpose.PRACTICE && it.callId in answeredIds }
+                return TurnState(
+                    session = state.session,
+                    sessionLabels = state.sessionLabels,
+                    teaching = teaching,
+                    practice = practice,
+                    openRun = openRun,
+                    marksStepDoneInTurn = marksStepDoneInTurn,
+                    answeredWrittenIds = answeredWrittenIds,
+                    alreadyGradedIds = state.session.writtenGrades().keys,
+                    priorPracticeQuestions = priorPracticeQuestions,
+                    practiceScoreCallsInTurn = reply.toolCalls.count { it.name == TeacherTools.RECORD_PRACTICE_RESULT },
+                    plan = state.session.plan,
+                    stepQuestions = if (openRun != null) state.session.questionsInRun(openRun) else 0,
+                    practiceResults = state.session.practiceResults,
+                    graph = state.graph,
+                    probes = probes,
+                )
+            }
+        }
     }
 
     companion object {

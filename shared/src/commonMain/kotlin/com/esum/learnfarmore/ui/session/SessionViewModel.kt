@@ -9,6 +9,7 @@ import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.agent.SessionStatus
 import com.esum.learnfarmore.agent.TangentMessage
 import com.esum.learnfarmore.agent.TangentResponder
+import com.esum.learnfarmore.agent.TeacherRunner
 import com.esum.learnfarmore.agent.TeacherRunner.RunState
 import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.agent.friendlyError
@@ -25,8 +26,11 @@ import com.esum.learnfarmore.agent.withDebriefAcknowledged
 import com.esum.learnfarmore.agent.withLearnerMessage
 import com.esum.learnfarmore.agent.withStepRetried
 import com.esum.learnfarmore.agent.withStepRunStarted
+import com.esum.learnfarmore.data.GraphRepository
 import com.esum.learnfarmore.data.ProviderSettings
 import com.esum.learnfarmore.data.SessionDisplayMode
+import com.esum.learnfarmore.data.SessionRepository
+import com.esum.learnfarmore.data.SettingsRepository
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.domain.PlanStep
@@ -42,13 +46,34 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
 class SessionViewModel(
     private val sessionId: String,
-    private val container: AppContainer,
-    private val tangentClientFor: (ProviderSettings, String) -> ModelClient = container::modelClient,
+    private val sessions: SessionRepository,
+    private val graph: GraphRepository,
+    private val settings: SettingsRepository,
+    private val teacher: TeacherRunner,
+    private val json: Json,
+    private val clock: () -> Long,
+    private val tangentClientFor: (ProviderSettings, String) -> ModelClient,
 ) : ViewModel() {
+
+    constructor(
+        sessionId: String,
+        container: AppContainer,
+        tangentClientFor: (ProviderSettings, String) -> ModelClient = container::modelClient,
+    ) : this(
+        sessionId = sessionId,
+        sessions = container.sessions,
+        graph = container.graph,
+        settings = container.settings,
+        teacher = container.teacher,
+        json = container.json,
+        clock = container.clock,
+        tangentClientFor = tangentClientFor,
+    )
 
     data class TangentUiState(
         val open: Boolean = false,
@@ -57,6 +82,16 @@ class SessionViewModel(
         val loading: Boolean = false,
         val error: String? = null,
         val missingKey: Boolean = false,
+    )
+
+    data class QuestionDraft(
+        val questionId: String? = null,
+        val answer: String = "",
+        val thinking: String = "",
+        val confidence: Confidence? = null,
+        val selections: Set<String> = emptySet(),
+        val otherText: String = "",
+        val letTutorPick: Boolean = false,
     )
 
     data class UiState(
@@ -71,52 +106,47 @@ class SessionViewModel(
         val forceClassicChat: Boolean = false,
         val displayMode: SessionDisplayMode = SessionDisplayMode.FOCUS,
         val allowWrittenQuestions: Boolean = false,
-        val draftQuestionId: String? = null,
-        val draftAnswer: String = "",
-        val draftThinking: String = "",
-        val draftConfidence: Confidence? = null,
-        val draftSelections: Set<String> = emptySet(),
-        val draftOtherText: String = "",
-        val draftLetTutorPick: Boolean = false,
+        val draft: QuestionDraft = QuestionDraft(),
         val composerText: String = "",
         val expandedAnsweredIds: Set<String> = emptySet(),
         val tangent: TangentUiState = TangentUiState(),
-    )
+    ) {
+        val draftQuestionId: String? get() = draft.questionId
+        val draftAnswer: String get() = draft.answer
+        val draftThinking: String get() = draft.thinking
+        val draftConfidence: Confidence? get() = draft.confidence
+        val draftSelections: Set<String> get() = draft.selections
+        val draftOtherText: String get() = draft.otherText
+        val draftLetTutorPick: Boolean get() = draft.letTutorPick
+    }
 
     private data class DraftState(
         val displayMode: SessionDisplayMode,
         val viewingRoadmap: Boolean = false,
         val forceClassicChat: Boolean = false,
-        val draftQuestionId: String? = null,
-        val draftAnswer: String = "",
-        val draftThinking: String = "",
-        val draftConfidence: Confidence? = null,
-        val draftSelections: Set<String> = emptySet(),
-        val draftOtherText: String = "",
-        val draftLetTutorPick: Boolean = false,
+        val questionDraft: QuestionDraft = QuestionDraft(),
         val composerText: String = "",
         val expandedAnsweredIds: Set<String> = emptySet(),
         val tangent: TangentUiState = TangentUiState(),
     )
 
-    private val teacher = container.teacher
-    private val initialSession = container.sessions.get(sessionId)
-    private val initialSettings = container.settings.settings.value
+    private val initialSession = sessions.get(sessionId)
+    private val initialSettings = settings.settings.value
     private val initialMode = initialSettings.defaultSessionMode
     private var tangentJob: Job? = null
 
     private val draftState = MutableStateFlow(
         DraftState(
             displayMode = initialMode,
-            draftQuestionId = initialSession?.pendingQuestion()?.callId,
+            questionDraft = QuestionDraft(questionId = initialSession?.pendingQuestion()?.callId),
         ),
     )
 
     val state: StateFlow<UiState> = combine(
-        container.sessions.sessions.map { all -> all.firstOrNull { it.id == sessionId } },
+        sessions.sessions.map { all -> all.firstOrNull { it.id == sessionId } },
         teacher.states.map { it[sessionId] ?: RunState() },
         draftState,
-        container.settings.settings,
+        settings.settings,
     ) { session, run, draft, settings ->
         val synced = syncDraftForQuestion(draft, session?.pendingQuestion()?.callId)
         UiState(
@@ -131,13 +161,7 @@ class SessionViewModel(
             forceClassicChat = synced.forceClassicChat,
             displayMode = synced.displayMode,
             allowWrittenQuestions = settings.allowWrittenQuestions,
-            draftQuestionId = synced.draftQuestionId,
-            draftAnswer = synced.draftAnswer,
-            draftThinking = synced.draftThinking,
-            draftConfidence = synced.draftConfidence,
-            draftSelections = synced.draftSelections,
-            draftOtherText = synced.draftOtherText,
-            draftLetTutorPick = synced.draftLetTutorPick,
+            draft = synced.questionDraft,
             composerText = synced.composerText,
             expandedAnsweredIds = synced.expandedAnsweredIds,
             tangent = synced.tangent,
@@ -153,7 +177,7 @@ class SessionViewModel(
             debriefError = teacher.states.value[sessionId]?.debriefError,
             displayMode = initialMode,
             allowWrittenQuestions = initialSettings.allowWrittenQuestions,
-            draftQuestionId = initialSession?.pendingQuestion()?.callId,
+            draft = QuestionDraft(questionId = initialSession?.pendingQuestion()?.callId),
         ),
     )
 
@@ -163,7 +187,7 @@ class SessionViewModel(
 
     /** Continues on its own when the teacher owes the next move (API failure, app restart), so no Continue tap is needed. */
     fun resumeIfNeeded() {
-        if (container.sessions.get(sessionId)?.teacherShouldRun() == true) teacher.start(sessionId)
+        if (sessions.get(sessionId)?.teacherShouldRun() == true) teacher.start(sessionId)
     }
 
     fun setDisplayMode(mode: SessionDisplayMode) {
@@ -180,20 +204,20 @@ class SessionViewModel(
                 teacher.start(sessionId)
             }
         } else {
-            teacher.start(sessionId) { it.withStepRunStarted(step, container.clock()) }
+            teacher.start(sessionId) { it.withStepRunStarted(step, clock()) }
         }
     }
 
     fun retryStep(step: PlanStep) {
         dismissTangent()
         draftState.update { it.copy(viewingRoadmap = false, forceClassicChat = false) }
-        teacher.start(sessionId) { it.withStepRetried(step, container.clock()) }
+        teacher.start(sessionId) { it.withStepRetried(step, clock()) }
     }
 
     fun acknowledgeDebrief(run: StepRun) {
         dismissTangent()
         draftState.update { it.copy(viewingRoadmap = false, forceClassicChat = false) }
-        teacher.updateSession(sessionId) { it.withDebriefAcknowledged(run, container.clock()) }
+        teacher.updateSession(sessionId) { it.withDebriefAcknowledged(run, clock()) }
     }
 
     fun retryDebrief(run: StepRun) {
@@ -225,7 +249,7 @@ class SessionViewModel(
         val question = currentTangent.input.trim()
         if (question.isBlank()) return
         val session = state.value.session ?: return
-        val provider = container.settings.settings.value
+        val provider = settings.settings.value
         val priorHistory = currentTangent.messages
         draftState.update {
             it.copy(
@@ -240,7 +264,7 @@ class SessionViewModel(
         }
         tangentJob = viewModelScope.launch {
             try {
-                val apiKey = container.settings.activeApiKey().orEmpty()
+                val apiKey = settings.activeApiKey().orEmpty()
                 if (apiKey.isBlank() && provider.requiresApiKey()) {
                     draftState.update { current ->
                         if (!current.tangent.open) {
@@ -280,8 +304,8 @@ class SessionViewModel(
                         language = provider.language,
                     )
                 }
-                container.sessions.get(sessionId)?.let { latest ->
-                    container.sessions.save(latest.copy(usage = latest.usage + tangentReply.usage))
+                sessions.get(sessionId)?.let { latest ->
+                    sessions.save(latest.copy(usage = latest.usage + tangentReply.usage))
                 }
                 draftState.update { current ->
                     if (!current.tangent.open) {
@@ -326,23 +350,23 @@ class SessionViewModel(
 
     fun startPracticeFromSession(onCreated: (String) -> Unit) {
         viewModelScope.launch {
-            val graph = container.graph.graph.value
-            val allSessions = container.sessions.sessions.value
+            val currentGraph = graph.graph.value
+            val allSessions = sessions.sessions.value
             val shaky = shakyPropositionIds(allSessions)
-            val fromThisSession = graph.propositions.filter { it.sessionId == sessionId }.map { it.id }
+            val fromThisSession = currentGraph.propositions.filter { it.sessionId == sessionId }.map { it.id }
             val targets = when {
                 fromThisSession.any { it in shaky } -> fromThisSession.filter { it in shaky }.take(4)
                 fromThisSession.isNotEmpty() -> fromThisSession.take(4)
-                else -> graph.practiceTargets()
+                else -> currentGraph.practiceTargets()
             }
             if (targets.isEmpty()) return@launch
             val practice = newPracticeSession(
                 id = Uuid.random().toString(),
                 targetIds = targets,
-                graph = graph,
-                now = container.clock(),
+                graph = currentGraph,
+                now = clock(),
             )
-            container.sessions.save(practice)
+            sessions.save(practice)
             onCreated(practice.id)
         }
     }
@@ -350,11 +374,14 @@ class SessionViewModel(
     fun setDraftAnswer(questionId: String, value: String) {
         draftState.update { current ->
             val synced = syncDraftForQuestion(current, questionId)
+            val q = synced.questionDraft
             val isDontKnow = value.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
             synced.copy(
-                draftAnswer = value,
-                draftConfidence = if (isDontKnow) null else synced.draftConfidence,
-                draftSelections = if (isDontKnow) emptySet() else synced.draftSelections,
+                questionDraft = q.copy(
+                    answer = value,
+                    confidence = if (isDontKnow) null else q.confidence,
+                    selections = if (isDontKnow) emptySet() else q.selections,
+                ),
             )
         }
     }
@@ -362,20 +389,23 @@ class SessionViewModel(
     fun toggleDraftSelection(questionId: String, option: String) {
         draftState.update { current ->
             val synced = syncDraftForQuestion(current, questionId)
-            val next = if (option in synced.draftSelections) {
-                synced.draftSelections - option
+            val q = synced.questionDraft
+            val next = if (option in q.selections) {
+                q.selections - option
             } else {
-                synced.draftSelections + option
+                q.selections + option
             }
-            val clearedDontKnow = if (synced.draftAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)) {
+            val clearedDontKnow = if (q.answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)) {
                 ""
             } else {
-                synced.draftAnswer
+                q.answer
             }
             synced.copy(
-                draftAnswer = clearedDontKnow,
-                draftSelections = next,
-                draftLetTutorPick = false,
+                questionDraft = q.copy(
+                    answer = clearedDontKnow,
+                    selections = next,
+                    letTutorPick = false,
+                ),
             )
         }
     }
@@ -383,17 +413,20 @@ class SessionViewModel(
     fun toggleSelectAllDraftOptions(questionId: String, options: List<String>) {
         draftState.update { current ->
             val synced = syncDraftForQuestion(current, questionId)
-            val allSelected = options.isNotEmpty() && options.all { it in synced.draftSelections }
+            val q = synced.questionDraft
+            val allSelected = options.isNotEmpty() && options.all { it in q.selections }
             val next = if (allSelected) emptySet() else options.toSet()
-            val clearedDontKnow = if (synced.draftAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)) {
+            val clearedDontKnow = if (q.answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)) {
                 ""
             } else {
-                synced.draftAnswer
+                q.answer
             }
             synced.copy(
-                draftAnswer = clearedDontKnow,
-                draftSelections = next,
-                draftLetTutorPick = false,
+                questionDraft = q.copy(
+                    answer = clearedDontKnow,
+                    selections = next,
+                    letTutorPick = false,
+                ),
             )
         }
     }
@@ -401,9 +434,12 @@ class SessionViewModel(
     fun setDraftOtherText(questionId: String, value: String) {
         draftState.update { current ->
             val synced = syncDraftForQuestion(current, questionId)
+            val q = synced.questionDraft
             synced.copy(
-                draftOtherText = value,
-                draftLetTutorPick = if (value.isNotBlank()) false else synced.draftLetTutorPick,
+                questionDraft = q.copy(
+                    otherText = value,
+                    letTutorPick = if (value.isNotBlank()) false else q.letTutorPick,
+                ),
             )
         }
     }
@@ -411,26 +447,35 @@ class SessionViewModel(
     fun setDraftLetTutorPick(questionId: String, enabled: Boolean) {
         draftState.update { current ->
             val synced = syncDraftForQuestion(current, questionId)
+            val q = synced.questionDraft
             synced.copy(
-                draftLetTutorPick = enabled,
-                draftSelections = if (enabled) emptySet() else synced.draftSelections,
-                draftOtherText = if (enabled) "" else synced.draftOtherText,
+                questionDraft = q.copy(
+                    letTutorPick = enabled,
+                    selections = if (enabled) emptySet() else q.selections,
+                    otherText = if (enabled) "" else q.otherText,
+                ),
             )
         }
     }
 
     fun setAllowWrittenQuestions(enabled: Boolean) {
         viewModelScope.launch {
-            container.settings.setAllowWrittenQuestions(enabled)
+            settings.setAllowWrittenQuestions(enabled)
         }
     }
 
     fun setDraftThinking(questionId: String, value: String) {
-        draftState.update { syncDraftForQuestion(it, questionId).copy(draftThinking = value) }
+        draftState.update { current ->
+            val synced = syncDraftForQuestion(current, questionId)
+            synced.copy(questionDraft = synced.questionDraft.copy(thinking = value))
+        }
     }
 
     fun setDraftConfidence(questionId: String, value: Confidence) {
-        draftState.update { syncDraftForQuestion(it, questionId).copy(draftConfidence = value) }
+        draftState.update { current ->
+            val synced = syncDraftForQuestion(current, questionId)
+            synced.copy(questionDraft = synced.questionDraft.copy(confidence = value))
+        }
     }
 
     fun setComposerText(value: String) {
@@ -449,14 +494,14 @@ class SessionViewModel(
     }
 
     fun submitDraftAnswer(question: Question) {
-        val synced = syncDraftForQuestion(draftState.value, question.callId)
-        val thinkingText = synced.draftThinking.trim()
+        val q = syncDraftForQuestion(draftState.value, question.callId).questionDraft
+        val thinkingText = q.thinking.trim()
         val learnerAnswer: LearnerAnswer = when (question.kind) {
             QuestionKind.CHOICE, QuestionKind.WRITTEN -> {
-                val answerText = synced.draftAnswer.trim()
+                val answerText = q.answer.trim()
                 if (answerText.isBlank()) return
                 val isDontKnow = answerText.equals(TeacherTools.DONT_KNOW, ignoreCase = true)
-                val confidence = if (isDontKnow) Confidence.GUESS else synced.draftConfidence ?: return
+                val confidence = if (isDontKnow) Confidence.GUESS else q.confidence ?: return
                 LearnerAnswer(
                     answer = if (isDontKnow) TeacherTools.DONT_KNOW else answerText,
                     thinking = thinkingText,
@@ -464,7 +509,7 @@ class SessionViewModel(
                 )
             }
             QuestionKind.MULTI_CHOICE -> {
-                val isDontKnow = synced.draftAnswer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
+                val isDontKnow = q.answer.trim().equals(TeacherTools.DONT_KNOW, ignoreCase = true)
                 if (isDontKnow) {
                     LearnerAnswer(
                         answer = TeacherTools.DONT_KNOW,
@@ -472,9 +517,9 @@ class SessionViewModel(
                         confidence = Confidence.GUESS,
                     )
                 } else {
-                    val ordered = question.options.filter { it in synced.draftSelections }
+                    val ordered = question.options.filter { it in q.selections }
                     if (ordered.isEmpty()) return
-                    val confidence = synced.draftConfidence ?: return
+                    val confidence = q.confidence ?: return
                     LearnerAnswer(
                         answer = ordered.joinToString(", "),
                         thinking = thinkingText,
@@ -484,7 +529,7 @@ class SessionViewModel(
                 }
             }
             QuestionKind.PICK -> {
-                val answerText = synced.draftAnswer.trim()
+                val answerText = q.answer.trim()
                 if (answerText.isBlank()) return
                 LearnerAnswer(
                     answer = answerText,
@@ -494,7 +539,7 @@ class SessionViewModel(
                 )
             }
             QuestionKind.MULTI_PICK -> {
-                if (synced.draftLetTutorPick) {
+                if (q.letTutorPick) {
                     LearnerAnswer(
                         answer = "Not sure — tutor will pick",
                         thinking = thinkingText,
@@ -502,8 +547,8 @@ class SessionViewModel(
                         letTutorPick = true,
                     )
                 } else {
-                    val ordered = question.options.filter { it in synced.draftSelections }
-                    val other = synced.draftOtherText.trim()
+                    val ordered = question.options.filter { it in q.selections }
+                    val other = q.otherText.trim()
                     if (ordered.isEmpty() && other.isBlank()) return
                     val parts = buildList {
                         addAll(ordered)
@@ -519,17 +564,7 @@ class SessionViewModel(
                 }
             }
         }
-        draftState.update {
-            it.copy(
-                draftQuestionId = null,
-                draftAnswer = "",
-                draftThinking = "",
-                draftConfidence = null,
-                draftSelections = emptySet(),
-                draftOtherText = "",
-                draftLetTutorPick = false,
-            )
-        }
+        draftState.update { it.copy(questionDraft = QuestionDraft()) }
         answer(question, learnerAnswer)
     }
 
@@ -541,36 +576,28 @@ class SessionViewModel(
     }
 
     fun answer(question: Question, answer: LearnerAnswer) {
-        val now = container.clock()
-        val current = state.value.session ?: container.sessions.get(sessionId)
-        val preview = current?.withAnswer(question, answer, container.json, now)
+        val now = clock()
+        val current = state.value.session ?: sessions.get(sessionId)
+        val preview = current?.withAnswer(question, answer, json, now)
         if (preview != null && !preview.teacherShouldRun()) {
             teacher.updateSession(sessionId) { session ->
-                session.withAnswer(question, answer, container.json, now)
+                session.withAnswer(question, answer, json, now)
             }
         } else {
             teacher.start(sessionId) { session ->
-                session.withAnswer(question, answer, container.json, now)
+                session.withAnswer(question, answer, json, now)
             }
         }
     }
 
-    fun send(text: String) = teacher.start(sessionId) { session -> session.withLearnerMessage(text, container.clock()) }
+    fun send(text: String) = teacher.start(sessionId) { session -> session.withLearnerMessage(text, clock()) }
 
     fun retry() = teacher.start(sessionId)
 
     private fun syncDraftForQuestion(draft: DraftState, questionId: String?): DraftState =
-        if (draft.draftQuestionId == questionId) {
+        if (draft.questionDraft.questionId == questionId) {
             draft
         } else {
-            draft.copy(
-                draftQuestionId = questionId,
-                draftAnswer = "",
-                draftThinking = "",
-                draftConfidence = null,
-                draftSelections = emptySet(),
-                draftOtherText = "",
-                draftLetTutorPick = false,
-            )
+            draft.copy(questionDraft = QuestionDraft(questionId = questionId))
         }
 }

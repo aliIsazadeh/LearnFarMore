@@ -4,12 +4,13 @@ on:
   push:
     branches:
       - main
+      - develop
   pull_request:
 
 jobs:
   test:
     name: Build
-    runs-on: macOS-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Check out code
         uses: actions/checkout@v4
