@@ -26,6 +26,7 @@ import com.esum.learnfarmore.agent.withDebriefAcknowledged
 import com.esum.learnfarmore.agent.withLearnerMessage
 import com.esum.learnfarmore.agent.withStepRetried
 import com.esum.learnfarmore.agent.withStepRunStarted
+import com.esum.learnfarmore.agent.withTrailingLeakedQuestionDropped
 import com.esum.learnfarmore.data.GraphRepository
 import com.esum.learnfarmore.data.ProviderSettings
 import com.esum.learnfarmore.data.SessionDisplayMode
@@ -33,6 +34,7 @@ import com.esum.learnfarmore.data.SessionRepository
 import com.esum.learnfarmore.data.SettingsRepository
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.LearnerAnswer
+import com.esum.learnfarmore.domain.LhMessage
 import com.esum.learnfarmore.domain.PlanStep
 import com.esum.learnfarmore.domain.Session
 import com.esum.learnfarmore.domain.StepRun
@@ -185,9 +187,25 @@ class SessionViewModel(
         resumeIfNeeded()
     }
 
-    /** Continues on its own when the teacher owes the next move (API failure, app restart), so no Continue tap is needed. */
+    /** Continues on its own when the teacher owes the next move (API failure, app restart, or previously saved leaked inline question), so no Continue tap is needed. */
     fun resumeIfNeeded() {
-        if (sessions.get(sessionId)?.teacherShouldRun() == true) teacher.start(sessionId)
+        val current = sessions.get(sessionId) ?: return
+        if (current.teacherShouldRun()) {
+            teacher.start(sessionId)
+        } else {
+            autoHealTrailingLeakedQuestion(current)
+        }
+    }
+
+    private fun autoHealTrailingLeakedQuestion(current: Session): Boolean {
+        val allowWritten = settings.settings.value.allowWrittenQuestions
+        val last = current.messages.lastOrNull() as? LhMessage.Assistant ?: return false
+        val healKey = Triple(sessionId, current.messages.size, last.text.hashCode())
+        if (healKey in autoHealedTrailingQuestionKeys) return false
+        val healed = current.withTrailingLeakedQuestionDropped(clock(), allowWritten) ?: return false
+        autoHealedTrailingQuestionKeys += healKey
+        teacher.start(sessionId) { healed }
+        return true
     }
 
     fun setDisplayMode(mode: SessionDisplayMode) {
@@ -202,6 +220,8 @@ class SessionViewModel(
         if (open != null && open.stepId == step.id) {
             if (current.status() == SessionStatus.NeedsTeacher) {
                 teacher.start(sessionId)
+            } else {
+                autoHealTrailingLeakedQuestion(current)
             }
         } else {
             teacher.start(sessionId) { it.withStepRunStarted(step, clock()) }
@@ -592,7 +612,17 @@ class SessionViewModel(
 
     fun send(text: String) = teacher.start(sessionId) { session -> session.withLearnerMessage(text, clock()) }
 
-    fun retry() = teacher.start(sessionId)
+    fun retry() {
+        val allowWritten = settings.settings.value.allowWrittenQuestions
+        teacher.start(sessionId) {
+            it.withTrailingLeakedQuestionDropped(clock(), allowWritten) ?: it
+        }
+    }
+
+    companion object {
+        // Guards against re-deleting & re-calling the LLM on every session reopen after retries are exhausted.
+        private val autoHealedTrailingQuestionKeys = mutableSetOf<Triple<String, Int, Int>>()
+    }
 
     private fun syncDraftForQuestion(draft: DraftState, questionId: String?): DraftState =
         if (draft.questionDraft.questionId == questionId) {

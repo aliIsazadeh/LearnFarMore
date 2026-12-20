@@ -834,4 +834,81 @@ class TeachingAgentTest {
         assertEquals(SessionStatus.AwaitingLearner, result.session.status())
         assertTrue(result.session.messages.last() is LhMessage.Assistant)
     }
+
+    @Test
+    fun retriesBulletedInlineCheckQuestionAndStripsDuplicatedMessageTail() = runTest {
+        val leakedScreenshotTurn = """
+            Perplexity is the exponential of the average negative log-likelihood per token. In simple terms, it tells you how “surprised” the model is on average when it predicts the very next token in a piece of text.
+            ---
+            **Check question:**
+            Which of the following best describes perplexity?
+            - How many parameters the model has
+            - How fast the model can generate tokens
+            - A measure of how surprised the model is on average when predicting the next token in a sequence
+            - The temperature setting used during sampling
+            (When you're ready, tap the option you think is correct.)
+        """.trimIndent()
+        val markActive = call("s_act", TeacherTools.SET_STEP_STATUS) {
+            put("step_id", "s1")
+            put("status", "active")
+        }
+        val fixedPerplexityQuestion = call("q_perp", TeacherTools.ASK_QUESTION) {
+            put("prompt", "Which of the following best describes perplexity?")
+            put("purpose", "check")
+            put("kind", "choice")
+            putJsonArray("options") {
+                add("How many parameters the model has")
+                add("How fast the model can generate tokens")
+                add("A measure of how surprised the model is on average when predicting the next token in a sequence")
+                add("The temperature setting used during sampling")
+            }
+            put(
+                "correct_option",
+                "A measure of how surprised the model is on average when predicting the next token in a sequence",
+            )
+            put("explanation", "Perplexity exponentiates average negative log-likelihood, measuring next-token surprise.")
+        }
+        val client = ScriptedClient(
+            ModelReply(leakedScreenshotTurn, listOf(markActive)),
+            ModelReply(leakedScreenshotTurn, listOf(fixedPerplexityQuestion)),
+        )
+        val step = PlanStep("s1", "Perplexity as next-token uncertainty")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session.copy(plan = listOf(step)).withStepRunStarted(step, 100L),
+        )
+
+        val result = agent(client, allowWrittenQuestions = false).run(inStep) {}
+
+        assertEquals(2, client.requests.size)
+        val pending = assertIs<SessionStatus.AwaitingAnswer>(result.session.status()).question
+        assertEquals("q_perp", pending.callId)
+        assertEquals(4, pending.options.size)
+        val assistantMessages = result.session.messages.filterIsInstance<LhMessage.Assistant>()
+        assertEquals(1, assistantMessages.size)
+        assertEquals(
+            "Perplexity is the exponential of the average negative log-likelihood per token. In simple terms, it tells you how “surprised” the model is on average when it predicts the very next token in a piece of text.",
+            assistantMessages.single().text,
+        )
+    }
+
+    @Test
+    fun retriesDirectPlainTextQuestionInTapOnlyMode() = runTest {
+        val leakedDirectQuestion = "Perplexity measures next-token surprise. When a model is more certain, does perplexity go up or down?"
+        val fixedQuestion = checkMcq("q_tap", "When a model is more certain about the next token, what happens to perplexity?", "A")
+        val client = ScriptedClient(
+            ModelReply(leakedDirectQuestion, emptyList()),
+            ModelReply("Perplexity measures next-token surprise.", listOf(fixedQuestion)),
+        )
+        val step = PlanStep("s1", "Perplexity as next-token uncertainty")
+        val inStep = teachingStart.copy(
+            session = teachingStart.session.copy(plan = listOf(step)).withStepRunStarted(step, 100L),
+        )
+
+        val result = agent(client, allowWrittenQuestions = false).run(inStep) {}
+
+        assertEquals(2, client.requests.size)
+        val pending = assertIs<SessionStatus.AwaitingAnswer>(result.session.status()).question
+        assertEquals("q_tap", pending.callId)
+        assertTrue(result.session.messages.none { it is LhMessage.Assistant && it.text.contains("go up or down?") })
+    }
 }

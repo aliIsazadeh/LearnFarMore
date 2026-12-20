@@ -293,3 +293,53 @@ fun Session.withLearnerMessage(text: String, now: Long): Session = copy(
     messages = messages + LhMessage.User(text.trim()),
     updatedAt = now,
 )
+
+/**
+ * If a session in Probing or an active StepRun has a trailing tool-less assistant message that leaked
+ * an inline question (e.g. saved by an older build before bulleted/direct-question guards), drops that
+ * broken turn so the teacher can re-emit it as a clickable `ask_question` tool call.
+ */
+fun Session.isLeakedTapOnlyQuestion(
+    text: String,
+    allowWrittenQuestions: Boolean,
+    maxStepQuestions: Int = TeachingAgent.DEFAULT_MAX_STEP_QUESTIONS,
+    maxProbes: Int? = null,
+): Boolean {
+    if (allowWrittenQuestions || isPractice()) return false
+    if (!QuestionSanitizer.endsWithDirectQuestion(text)) return false
+    if (isTeaching()) {
+        val openRun = openStepRun() ?: return false
+        return questionsInRun(openRun) < maxStepQuestions
+    }
+    val probesAsked = messages.filterIsInstance<LhMessage.Assistant>()
+        .flatMap { it.toolCalls }
+        .count { it.toQuestion()?.purpose == QuestionPurpose.PROBE }
+    return maxProbes == null || probesAsked < maxProbes
+}
+
+fun Session.withTrailingLeakedQuestionDropped(
+    now: Long,
+    allowWrittenQuestions: Boolean = true,
+    maxStepQuestions: Int = TeachingAgent.DEFAULT_MAX_STEP_QUESTIONS,
+    maxProbes: Int? = null,
+): Session? {
+    if (!isPractice() && lessonStage().stopsTeacher()) return null
+    if (messages.size < 2) return null
+    val last = messages.last() as? LhMessage.Assistant ?: return null
+    if (last.toolCalls.isNotEmpty()) return null
+    val leakedInline = QuestionSanitizer.looksLikeInlineQuestion(last.text)
+    val leakedTapOnlyDirect = isLeakedTapOnlyQuestion(
+        text = last.text,
+        allowWrittenQuestions = allowWrittenQuestions,
+        maxStepQuestions = maxStepQuestions,
+        maxProbes = maxProbes,
+    )
+    if (!leakedInline && !leakedTapOnlyDirect) return null
+    val trimmed = messages.dropLast(1)
+    val recovered = copy(
+        messages = trimmed,
+        graphedThrough = graphedThrough.coerceAtMost(trimmed.size),
+        updatedAt = now,
+    )
+    return recovered.takeIf { it.status() == SessionStatus.NeedsTeacher }
+}

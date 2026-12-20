@@ -51,6 +51,7 @@ internal object TeachingPrompt {
             } else {
                 appendLine("Tap-only mode: written questions are disabled. Use choice, multi_choice, pick, or multi_pick.")
             }
+            appendLine("CRITICAL: Every question and its choices MUST be sent via the ask_question tool call. Never write 'Check question:', bullet/numbered options, or 'tap the option' inside your message text.")
             if (session.isTeaching()) {
                 appendLine()
                 appendLine("## Current plan")

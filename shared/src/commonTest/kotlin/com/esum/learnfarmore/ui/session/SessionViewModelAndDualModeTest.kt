@@ -14,6 +14,7 @@ import com.esum.learnfarmore.agent.ToolSpec
 import com.esum.learnfarmore.agent.lessonStage
 import com.esum.learnfarmore.agent.newSession
 import com.esum.learnfarmore.agent.pendingQuestion
+import com.esum.learnfarmore.agent.withStepRunStarted
 import com.esum.learnfarmore.data.ProviderSettings
 import com.esum.learnfarmore.data.SecretStore
 import com.esum.learnfarmore.data.SessionDisplayMode
@@ -811,5 +812,87 @@ class SessionViewModelAndDualModeTest {
         assertFalse(vm.state.value.allowWrittenQuestions)
         vm.setAllowWrittenQuestions(true)
         assertTrue(vm.state.first { it.allowWrittenQuestions }.allowWrittenQuestions)
+    }
+
+    @Test
+    fun reopeningSessionWithPersistedLeakedInlineQuestionDropsItAndRerunsTeacher() = runSessionTest {
+        var teacherRequests = 0
+        val engine = MockEngine { request ->
+            if (request.headers[HttpHeaders.Accept] == "text/event-stream") {
+                teacherRequests++
+                val sse = (
+                    "event: content_block_start\n" +
+                        """data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Perplexity measures average next-token surprise."}}""" + "\n" +
+                        "event: content_block_start\n" +
+                        """data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"q_healed","name":"ask_question"}}""" + "\n" +
+                        "event: content_block_delta\n" +
+                        """data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"prompt\":\"Which best describes perplexity?\",\"purpose\":\"check\",\"kind\":\"choice\",\"options\":[\"Parameter count\",\"Token speed\",\"Average next-token surprise\",\"Sampling temperature\"],\"correct_option\":\"Average next-token surprise\",\"explanation\":\"Perplexity exponentiates average negative log-likelihood.\"}"}}""" + "\n" +
+                        "event: message_stop\n" +
+                        """data: {"type":"message_stop"}""" + "\n\n"
+                    )
+                respond(
+                    content = sse,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "text/event-stream"),
+                )
+            } else {
+                respond(
+                    content = """{"content":[],"stop_reason":"end_turn"}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
+        }
+        val healContainer = AppContainer(
+            Path(SystemTemporaryDirectory, "lh-ui-heal-${Uuid.random()}").toString(),
+            MemorySecrets("api_key_anthropic" to "test-key"),
+            HttpClient(engine),
+            ioDispatcher = testDispatcher,
+        )
+        val step = PlanStep("s1", "Perplexity as next-token uncertainty metric")
+        val leakedAssistant = LhMessage.Assistant(
+            text = """
+                Perplexity is the exponential of the average negative log‑likelihood per token.
+
+                ---
+                **Check question:**  
+                Which of the following best describes perplexity?
+
+                - How many parameters the model has  
+                - How fast the model can generate tokens  
+                - A measure of how surprised the model is on average when predicting the next token in a sequence  
+                - The temperature setting used during sampling  
+
+                (When you’re ready, tap the option you think is correct.)
+            """.trimIndent(),
+            toolCalls = emptyList(),
+        )
+        val started = newSession("s-heal", "ai generative engineer", 10L)
+            .copy(
+                phase = SessionPhase.TEACHING,
+                probeSummary = "Needs perplexity.",
+                teachingFrom = 1,
+                plan = listOf(step),
+            )
+            .withStepRunStarted(step, 20L)
+        val brokenSaved = started.copy(messages = started.messages + leakedAssistant)
+        healContainer.sessions.save(brokenSaved)
+
+        val vm = createViewModel("s-heal", healContainer)
+        try {
+            healContainer.teacher.states.first { it["s-heal"]?.running != true }
+            val stored = healContainer.sessions.get("s-heal")!!
+            assertEquals(1, teacherRequests)
+            val pending = stored.pendingQuestion()!!
+            assertEquals("q_healed", pending.callId)
+            assertEquals(4, pending.options.size)
+            assertTrue(
+                stored.messages.none {
+                    it is LhMessage.Assistant && it.text.contains("tap the option", ignoreCase = true)
+                },
+            )
+        } finally {
+            vm.viewModelScope.cancel()
+        }
     }
 }

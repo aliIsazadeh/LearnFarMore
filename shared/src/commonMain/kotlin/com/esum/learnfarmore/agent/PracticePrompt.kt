@@ -27,6 +27,7 @@ internal object PracticePrompt {
             } else {
                 appendLine("Tap-only mode: written questions are disabled. Ask practice problems as choice or multi_choice, or preference questions as pick or multi_pick.")
             }
+            appendLine("CRITICAL: Every question and its choices MUST be sent via the ask_question tool call. Never write questions, bullet/numbered options, or 'tap the option' inside your message text.")
             appendLine()
             appendLine("## Target propositions")
             val targets = session.practiceTargets.mapNotNull { id -> graph.byId(id)?.let { id to it.statement } }

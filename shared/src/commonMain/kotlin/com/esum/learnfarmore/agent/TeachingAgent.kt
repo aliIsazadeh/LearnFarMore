@@ -71,9 +71,15 @@ class TeachingAgent(
             if (reply.text.isBlank() && reply.toolCalls.isEmpty()) {
                 throw ModelException("The model returned an empty reply.")
             }
-            if (reply.toolCalls.isEmpty() &&
-                QuestionSanitizer.looksLikeInlineQuestion(reply.text) &&
-                inlineQuestionRetries < MAX_INLINE_QUESTION_RETRIES
+            if (!hasQuestionOrTransitionTool(reply) &&
+                inlineQuestionRetries < MAX_INLINE_QUESTION_RETRIES &&
+                (QuestionSanitizer.looksLikeInlineQuestion(reply.text) ||
+                    state.session.isLeakedTapOnlyQuestion(
+                        text = reply.text,
+                        allowWrittenQuestions = allowWrittenQuestions,
+                        maxStepQuestions = maxStepQuestions,
+                        maxProbes = maxProbes,
+                    ))
             ) {
                 inlineQuestionRetries++
                 val totalInput = reply.usage?.totalInput
@@ -83,12 +89,13 @@ class TeachingAgent(
                         usage = state.session.usage + reply.usage,
                     ),
                 )
-                transientMessages = transientMessages +
-                    LhMessage.Assistant(reply.text, emptyList()) +
+                transientMessages = listOf(
+                    LhMessage.Assistant(reply.text, emptyList()),
                     LhMessage.User(
-                        "System reminder (not the learner): You wrote answer choices (A/B/C/D) in plain text without calling ask_question. " +
-                            "Put any brief explanation in your message text, then call ask_question with distinct options (and do not repeat the options in prompt).",
-                    )
+                        "System reminder (not the learner): Your previous reply was NOT shown to the learner because you wrote a question or answer choices in plain text without calling ask_question. " +
+                            "Rewrite your turn now: put ONLY any brief explanation in your message text (no 'Check question:' header, no bullet or A/B/C/D options, and no 'tap the option' text), repeat any needed bookkeeping tool calls, and call ask_question with distinct options.",
+                    ),
+                )
                 return@repeat
             }
             transientMessages = emptyList()
@@ -132,7 +139,13 @@ class TeachingAgent(
             results += LhMessage.ToolResult(call.id, outcome.message, outcome.isError)
         }
 
-        val messages = state.session.messages + LhMessage.Assistant(reply.text, reply.toolCalls) + results
+        val attemptedQuestions = reply.toolCalls.mapNotNull { it.toQuestion() }
+        val assistantText = if (attemptedQuestions.isNotEmpty()) {
+            QuestionSanitizer.stripDuplicatedQuestionFromMessage(reply.text, attemptedQuestions)
+        } else {
+            reply.text
+        }
+        val messages = state.session.messages + LhMessage.Assistant(assistantText, reply.toolCalls) + results
         val handoff = turn.probeSummary
         var session = state.session.copy(
             messages = messages,
@@ -378,6 +391,18 @@ class TeachingAgent(
         const val DEFAULT_MAX_STEP_QUESTIONS = 6
         const val MAX_BATCH_QUESTIONS = 3
         private const val MAX_INLINE_QUESTION_RETRIES = 2
+    }
+
+    private fun hasQuestionOrTransitionTool(reply: ModelReply): Boolean = reply.toolCalls.any { call ->
+        call.toQuestion() != null ||
+            call.name == TeacherTools.PROBE_DONE ||
+            call.name == TeacherTools.SET_PLAN ||
+            call.name == TeacherTools.RECORD_PRACTICE_RESULT ||
+            call.name == TeacherTools.GIVE_HINT ||
+            call.name == TeacherTools.LIST_SESSIONS ||
+            call.name == TeacherTools.LIST_PROPOSITIONS ||
+            (call.name == TeacherTools.SET_STEP_STATUS &&
+                call.arguments.string("status").equals("done", ignoreCase = true))
     }
 
     private fun shouldUpdateReview(messages: List<LhMessage>, propositionId: String): Boolean {
