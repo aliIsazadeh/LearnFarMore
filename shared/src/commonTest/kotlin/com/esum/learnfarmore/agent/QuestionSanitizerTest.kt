@@ -253,4 +253,151 @@ class QuestionSanitizerTest {
         """.trimIndent()
         assertFalse(QuestionSanitizer.looksLikeInlineQuestion(normalBulletExplanation))
     }
+
+    @Test
+    fun detectsBulletedAndMarkdownFormattedInlineQuestions() {
+        val perplexityScreenshot = """
+            Perplexity is the exponential of the average negative log-likelihood per token. In simple terms, it tells you how “surprised” the model is on average when it predicts the very next token in a piece of text.
+            ---
+            **Check question:**
+            Which of the following best describes perplexity?
+            - How many parameters the model has
+            - How fast the model can generate tokens
+            - A measure of how surprised the model is on average when predicting the next token in a sequence
+            - The temperature setting used during sampling
+            (When you're ready, tap the option you think is correct.)
+        """.trimIndent()
+        assertTrue(QuestionSanitizer.looksLikeInlineQuestion(perplexityScreenshot))
+
+        val nonEnglishQuestionBullets = """
+            پرپلکسیتی میزان شگفت‌زدگی مدل را نشان می‌دهد.
+
+            کدام مورد بهترین توصیف برای perplexity است؟
+            • تعداد پارامترهای مدل
+            • سرعت تولید توکن‌ها
+            • میانگین شگفت‌زدگی مدل هنگام پیش‌بینی توکن بعدی
+            • دمای نمونه‌برداری
+        """.trimIndent()
+        assertTrue(QuestionSanitizer.looksLikeInlineQuestion(nonEnglishQuestionBullets))
+
+        val sentenceCompletionWithHeader = """
+            Quick check:
+            Perplexity is best defined as:
+            - Parameter count
+            - Token generation speed
+            - Exponential of average negative log-likelihood
+            - Sampling temperature
+        """.trimIndent()
+        assertTrue(QuestionSanitizer.looksLikeInlineQuestion(sentenceCompletionWithHeader))
+
+        val markdownBoldAndParenthesizedLetters = """
+            Which option fits?
+            - **A)** First choice
+            - **B)** Second choice
+        """.trimIndent()
+        assertTrue(QuestionSanitizer.looksLikeInlineQuestion(markdownBoldAndParenthesizedLetters))
+        assertTrue(QuestionSanitizer.looksLikeInlineQuestion("Pick one:\n(A) Alpha\n(B) Beta"))
+        assertTrue(QuestionSanitizer.looksLikeInlineQuestion("Which verb fits? A) is B) are C) was D) were"))
+
+        val earlierQuestionThenDeclarativeBullets = """
+            Ever wondered why the sky looks blue at noon?
+
+            Keep these two facts in mind:
+            - Short wavelengths scatter more strongly.
+            - Blue light has a shorter wavelength than red light.
+        """.trimIndent()
+        assertFalse(QuestionSanitizer.looksLikeInlineQuestion(earlierQuestionThenDeclarativeBullets))
+    }
+
+    @Test
+    fun stripsDuplicatedQuestionAndOptionsFromAssistantExplanation() {
+        val options = listOf(
+            "How many parameters the model has",
+            "How fast the model can generate tokens",
+            "A measure of how surprised the model is on average when predicting the next token in a sequence",
+            "The temperature setting used during sampling",
+        )
+        val question = Question(
+            callId = "q_perp",
+            prompt = "Which of the following best describes perplexity?",
+            purpose = QuestionPurpose.CHECK,
+            options = options,
+            correctOption = options[2],
+        )
+        val duplicatedMessage = """
+            Perplexity is the exponential of the average negative log-likelihood per token. In simple terms, it tells you how “surprised” the model is on average when it predicts the very next token in a piece of text.
+            ---
+            **Check question:**
+            Which of the following best describes perplexity?
+            - How many parameters the model has
+            - How fast the model can generate tokens
+            - A measure of how surprised the model is on average when predicting the next token in a sequence
+            - The temperature setting used during sampling
+            (When you're ready, tap the option you think is correct.)
+        """.trimIndent()
+
+        assertEquals(
+            "Perplexity is the exponential of the average negative log-likelihood per token. In simple terms, it tells you how “surprised” the model is on average when it predicts the very next token in a piece of text.",
+            QuestionSanitizer.stripDuplicatedQuestionFromMessage(duplicatedMessage, listOf(question)),
+        )
+
+        val onlyDuplicatedQuestion = """
+            **Check question:**
+            Which of the following best describes perplexity?
+            - How many parameters the model has
+            - How fast the model can generate tokens
+            - A measure of how surprised the model is on average when predicting the next token in a sequence
+            - The temperature setting used during sampling
+        """.trimIndent()
+        assertEquals(
+            "",
+            QuestionSanitizer.stripDuplicatedQuestionFromMessage(onlyDuplicatedQuestion, listOf(question)),
+        )
+
+        val cleanExplanation = "Perplexity is the exponential of the average negative log-likelihood per token."
+        assertEquals(
+            cleanExplanation,
+            QuestionSanitizer.stripDuplicatedQuestionFromMessage(cleanExplanation, listOf(question)),
+        )
+    }
+
+    @Test
+    fun doesNotFlagRhetoricalQuestionsOrPlainProseMentioningOptions() {
+        val whyExplanation = """
+            Why does perplexity decrease as a model improves?
+            - Better probability estimates reduce average negative log-likelihood.
+            - Lower negative log-likelihood means a smaller exponential.
+        """.trimIndent()
+        assertFalse(QuestionSanitizer.looksLikeInlineQuestion(whyExplanation))
+
+        val howToSteps = """
+            How do you compute cross-entropy loss?
+            1. Run softmax over the logits.
+            2. Take the negative log of the target probability.
+        """.trimIndent()
+        assertFalse(QuestionSanitizer.looksLikeInlineQuestion(howToSteps))
+
+        assertFalse(QuestionSanitizer.looksLikeInlineQuestion("Users tap the option they want in the menu."))
+        assertFalse(QuestionSanitizer.looksLikeInlineQuestion("In multiple-choice tests, students choose the correct answer."))
+    }
+
+    @Test
+    fun doesNotStripSingleMatchingShortBulletFromExplanation() {
+        val yesNoQuestion = Question(
+            callId = "q_yn",
+            prompt = "Does gravity act on photons?",
+            purpose = QuestionPurpose.CHECK,
+            options = listOf("Yes", "No"),
+            correctOption = "Yes",
+        )
+        val explanation = """
+            Key takeaway:
+            - Yes
+            Light follows curved spacetime even without rest mass.
+        """.trimIndent()
+        assertEquals(
+            explanation,
+            QuestionSanitizer.stripDuplicatedQuestionFromMessage(explanation, listOf(yesNoQuestion)),
+        )
+    }
 }
