@@ -17,6 +17,9 @@ import com.esum.learnfarmore.sync.SyncService
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.plugins.HttpTimeout
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.files.Path
@@ -28,6 +31,7 @@ class AppContainer(
     dataDirectory: String,
     secretStore: SecretStore,
     private val http: HttpClient = defaultHttpClient(),
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     val json = Json {
@@ -37,9 +41,9 @@ class AppContainer(
     val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 
     private val store = JsonFileStore(Path(dataDirectory, "learnfarmore"), json)
-    val sessions = SessionRepository(store)
-    val graph = GraphRepository(store)
-    val settings = SettingsRepository(store, secretStore)
+    val sessions = SessionRepository(store, ioDispatcher)
+    val graph = GraphRepository(store, ioDispatcher)
+    val settings = SettingsRepository(store, secretStore, ioDispatcher)
 
     val github = GitHubSync(http, json)
     val sync = SyncRepository(store, secretStore)

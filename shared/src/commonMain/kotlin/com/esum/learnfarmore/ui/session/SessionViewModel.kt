@@ -9,6 +9,7 @@ import com.esum.learnfarmore.agent.QuestionKind
 import com.esum.learnfarmore.agent.SessionStatus
 import com.esum.learnfarmore.agent.TangentMessage
 import com.esum.learnfarmore.agent.TangentResponder
+import com.esum.learnfarmore.agent.TeacherRunner
 import com.esum.learnfarmore.agent.TeacherRunner.RunState
 import com.esum.learnfarmore.agent.TeacherTools
 import com.esum.learnfarmore.agent.friendlyError
@@ -25,8 +26,11 @@ import com.esum.learnfarmore.agent.withDebriefAcknowledged
 import com.esum.learnfarmore.agent.withLearnerMessage
 import com.esum.learnfarmore.agent.withStepRetried
 import com.esum.learnfarmore.agent.withStepRunStarted
+import com.esum.learnfarmore.data.GraphRepository
 import com.esum.learnfarmore.data.ProviderSettings
 import com.esum.learnfarmore.data.SessionDisplayMode
+import com.esum.learnfarmore.data.SessionRepository
+import com.esum.learnfarmore.data.SettingsRepository
 import com.esum.learnfarmore.domain.Confidence
 import com.esum.learnfarmore.domain.LearnerAnswer
 import com.esum.learnfarmore.domain.PlanStep
@@ -42,13 +46,34 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
 class SessionViewModel(
     private val sessionId: String,
-    private val container: AppContainer,
-    private val tangentClientFor: (ProviderSettings, String) -> ModelClient = container::modelClient,
+    private val sessions: SessionRepository,
+    private val graph: GraphRepository,
+    private val settings: SettingsRepository,
+    private val teacher: TeacherRunner,
+    private val json: Json,
+    private val clock: () -> Long,
+    private val tangentClientFor: (ProviderSettings, String) -> ModelClient,
 ) : ViewModel() {
+
+    constructor(
+        sessionId: String,
+        container: AppContainer,
+        tangentClientFor: (ProviderSettings, String) -> ModelClient = container::modelClient,
+    ) : this(
+        sessionId = sessionId,
+        sessions = container.sessions,
+        graph = container.graph,
+        settings = container.settings,
+        teacher = container.teacher,
+        json = container.json,
+        clock = container.clock,
+        tangentClientFor = tangentClientFor,
+    )
 
     data class TangentUiState(
         val open: Boolean = false,
@@ -105,9 +130,8 @@ class SessionViewModel(
         val tangent: TangentUiState = TangentUiState(),
     )
 
-    private val teacher = container.teacher
-    private val initialSession = container.sessions.get(sessionId)
-    private val initialSettings = container.settings.settings.value
+    private val initialSession = sessions.get(sessionId)
+    private val initialSettings = settings.settings.value
     private val initialMode = initialSettings.defaultSessionMode
     private var tangentJob: Job? = null
 
@@ -119,10 +143,10 @@ class SessionViewModel(
     )
 
     val state: StateFlow<UiState> = combine(
-        container.sessions.sessions.map { all -> all.firstOrNull { it.id == sessionId } },
+        sessions.sessions.map { all -> all.firstOrNull { it.id == sessionId } },
         teacher.states.map { it[sessionId] ?: RunState() },
         draftState,
-        container.settings.settings,
+        settings.settings,
     ) { session, run, draft, settings ->
         val synced = syncDraftForQuestion(draft, session?.pendingQuestion()?.callId)
         UiState(
@@ -163,7 +187,7 @@ class SessionViewModel(
 
     /** Continues on its own when the teacher owes the next move (API failure, app restart), so no Continue tap is needed. */
     fun resumeIfNeeded() {
-        if (container.sessions.get(sessionId)?.teacherShouldRun() == true) teacher.start(sessionId)
+        if (sessions.get(sessionId)?.teacherShouldRun() == true) teacher.start(sessionId)
     }
 
     fun setDisplayMode(mode: SessionDisplayMode) {
@@ -180,20 +204,20 @@ class SessionViewModel(
                 teacher.start(sessionId)
             }
         } else {
-            teacher.start(sessionId) { it.withStepRunStarted(step, container.clock()) }
+            teacher.start(sessionId) { it.withStepRunStarted(step, clock()) }
         }
     }
 
     fun retryStep(step: PlanStep) {
         dismissTangent()
         draftState.update { it.copy(viewingRoadmap = false, forceClassicChat = false) }
-        teacher.start(sessionId) { it.withStepRetried(step, container.clock()) }
+        teacher.start(sessionId) { it.withStepRetried(step, clock()) }
     }
 
     fun acknowledgeDebrief(run: StepRun) {
         dismissTangent()
         draftState.update { it.copy(viewingRoadmap = false, forceClassicChat = false) }
-        teacher.updateSession(sessionId) { it.withDebriefAcknowledged(run, container.clock()) }
+        teacher.updateSession(sessionId) { it.withDebriefAcknowledged(run, clock()) }
     }
 
     fun retryDebrief(run: StepRun) {
@@ -225,7 +249,7 @@ class SessionViewModel(
         val question = currentTangent.input.trim()
         if (question.isBlank()) return
         val session = state.value.session ?: return
-        val provider = container.settings.settings.value
+        val provider = settings.settings.value
         val priorHistory = currentTangent.messages
         draftState.update {
             it.copy(
@@ -240,7 +264,7 @@ class SessionViewModel(
         }
         tangentJob = viewModelScope.launch {
             try {
-                val apiKey = container.settings.activeApiKey().orEmpty()
+                val apiKey = settings.activeApiKey().orEmpty()
                 if (apiKey.isBlank() && provider.requiresApiKey()) {
                     draftState.update { current ->
                         if (!current.tangent.open) {
@@ -280,8 +304,8 @@ class SessionViewModel(
                         language = provider.language,
                     )
                 }
-                container.sessions.get(sessionId)?.let { latest ->
-                    container.sessions.save(latest.copy(usage = latest.usage + tangentReply.usage))
+                sessions.get(sessionId)?.let { latest ->
+                    sessions.save(latest.copy(usage = latest.usage + tangentReply.usage))
                 }
                 draftState.update { current ->
                     if (!current.tangent.open) {
@@ -326,23 +350,23 @@ class SessionViewModel(
 
     fun startPracticeFromSession(onCreated: (String) -> Unit) {
         viewModelScope.launch {
-            val graph = container.graph.graph.value
-            val allSessions = container.sessions.sessions.value
+            val currentGraph = graph.graph.value
+            val allSessions = sessions.sessions.value
             val shaky = shakyPropositionIds(allSessions)
-            val fromThisSession = graph.propositions.filter { it.sessionId == sessionId }.map { it.id }
+            val fromThisSession = currentGraph.propositions.filter { it.sessionId == sessionId }.map { it.id }
             val targets = when {
                 fromThisSession.any { it in shaky } -> fromThisSession.filter { it in shaky }.take(4)
                 fromThisSession.isNotEmpty() -> fromThisSession.take(4)
-                else -> graph.practiceTargets()
+                else -> currentGraph.practiceTargets()
             }
             if (targets.isEmpty()) return@launch
             val practice = newPracticeSession(
                 id = Uuid.random().toString(),
                 targetIds = targets,
-                graph = graph,
-                now = container.clock(),
+                graph = currentGraph,
+                now = clock(),
             )
-            container.sessions.save(practice)
+            sessions.save(practice)
             onCreated(practice.id)
         }
     }
@@ -436,7 +460,7 @@ class SessionViewModel(
 
     fun setAllowWrittenQuestions(enabled: Boolean) {
         viewModelScope.launch {
-            container.settings.setAllowWrittenQuestions(enabled)
+            settings.setAllowWrittenQuestions(enabled)
         }
     }
 
@@ -552,21 +576,21 @@ class SessionViewModel(
     }
 
     fun answer(question: Question, answer: LearnerAnswer) {
-        val now = container.clock()
-        val current = state.value.session ?: container.sessions.get(sessionId)
-        val preview = current?.withAnswer(question, answer, container.json, now)
+        val now = clock()
+        val current = state.value.session ?: sessions.get(sessionId)
+        val preview = current?.withAnswer(question, answer, json, now)
         if (preview != null && !preview.teacherShouldRun()) {
             teacher.updateSession(sessionId) { session ->
-                session.withAnswer(question, answer, container.json, now)
+                session.withAnswer(question, answer, json, now)
             }
         } else {
             teacher.start(sessionId) { session ->
-                session.withAnswer(question, answer, container.json, now)
+                session.withAnswer(question, answer, json, now)
             }
         }
     }
 
-    fun send(text: String) = teacher.start(sessionId) { session -> session.withLearnerMessage(text, container.clock()) }
+    fun send(text: String) = teacher.start(sessionId) { session -> session.withLearnerMessage(text, clock()) }
 
     fun retry() = teacher.start(sessionId)
 

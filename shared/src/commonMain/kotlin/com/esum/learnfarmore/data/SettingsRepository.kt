@@ -1,5 +1,6 @@
 package com.esum.learnfarmore.data
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,12 +14,13 @@ import kotlin.uuid.Uuid
 class SettingsRepository(
     private val store: JsonFileStore,
     private val secrets: SecretStore,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val mutex = Mutex()
     private val _settings = MutableStateFlow(ProviderSettings())
     val settings: StateFlow<ProviderSettings> = _settings.asStateFlow()
 
-    suspend fun load() = withContext(Dispatchers.IO) {
+    suspend fun load() = withContext(ioDispatcher) {
         mutex.withLock {
             val loaded = runCatching { store.read(FILE, ProviderSettings.serializer()) }.getOrNull() ?: ProviderSettings()
             if (loaded.savedTokens.isEmpty()) {
@@ -87,7 +89,7 @@ class SettingsRepository(
         settings: ProviderSettings,
         apiKey: String?,
         tokenLabel: String = "",
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         mutex.withLock {
             val current = _settings.value
             val cleanModel = settings.model.trim().ifEmpty { settings.provider.defaultModel }
@@ -260,7 +262,7 @@ class SettingsRepository(
         normalAccentColor: NormalAccentColor,
         themeMode: ThemeMode,
         fontSize: FontSizePreset,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         mutex.withLock {
             val updated = _settings.value.copy(
                 themeStyle = themeStyle,
@@ -289,7 +291,7 @@ class SettingsRepository(
         require(trimmedKey.isNotBlank() || (provider == ProviderKind.OPENAI_COMPATIBLE && trimmedUrl.isNotBlank())) {
             "API key must not be blank."
         }
-        return withContext(Dispatchers.IO) {
+        return withContext(ioDispatcher) {
             mutex.withLock {
                 val current = _settings.value
                 val id = Uuid.random().toString()
@@ -331,7 +333,7 @@ class SettingsRepository(
         }
     }
 
-    suspend fun selectToken(tokenId: String) = withContext(Dispatchers.IO) {
+    suspend fun selectToken(tokenId: String) = withContext(ioDispatcher) {
         mutex.withLock {
             val current = _settings.value
             val token = current.savedTokens.firstOrNull { it.id == tokenId } ?: return@withLock
@@ -359,7 +361,7 @@ class SettingsRepository(
     ): SavedToken? {
         val trimmedKey = apiKey?.trim().orEmpty()
         val trimmedUrl = baseUrl.trim()
-        return withContext(Dispatchers.IO) {
+        return withContext(ioDispatcher) {
             mutex.withLock {
                 val current = _settings.value
                 val existing = current.savedTokens.firstOrNull { it.id == tokenId } ?: return@withLock null
@@ -398,7 +400,7 @@ class SettingsRepository(
     }
 
     /** Toggles whether the tutor may ask written free-text questions. */
-    suspend fun setAllowWrittenQuestions(enabled: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun setAllowWrittenQuestions(enabled: Boolean) = withContext(ioDispatcher) {
         mutex.withLock {
             val updated = _settings.value.copy(allowWrittenQuestions = enabled)
             store.write(FILE, ProviderSettings.serializer(), updated)
@@ -411,7 +413,7 @@ class SettingsRepository(
         defaultSessionMode: SessionDisplayMode,
         language: AppLanguage,
         probeLimit: Int?,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         mutex.withLock {
             val updated = _settings.value.copy(
                 defaultSessionMode = defaultSessionMode,
@@ -423,7 +425,7 @@ class SettingsRepository(
         }
     }
 
-    suspend fun removeToken(tokenId: String) = withContext(Dispatchers.IO) {
+    suspend fun removeToken(tokenId: String) = withContext(ioDispatcher) {
         mutex.withLock {
             secrets.remove(tokenKeyName(tokenId))
             if (tokenId.startsWith(LEGACY_PREFIX)) {
@@ -439,7 +441,7 @@ class SettingsRepository(
         }
     }
 
-    suspend fun activeApiKey(): String? = withContext(Dispatchers.IO) {
+    suspend fun activeApiKey(): String? = withContext(ioDispatcher) {
         val current = _settings.value
         val activeId = current.activeTokenId
         if (activeId != null) {
@@ -449,11 +451,11 @@ class SettingsRepository(
         }
     }
 
-    suspend fun apiKeyForToken(tokenId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun apiKeyForToken(tokenId: String): String? = withContext(ioDispatcher) {
         secrets.get(tokenKeyName(tokenId))
     }
 
-    suspend fun apiKey(provider: ProviderKind): String? = withContext(Dispatchers.IO) {
+    suspend fun apiKey(provider: ProviderKind): String? = withContext(ioDispatcher) {
         val current = _settings.value
         val active = current.activeToken()
         if (active != null && active.provider == provider) {
@@ -466,7 +468,7 @@ class SettingsRepository(
         secrets.get(legacyKeyName(provider))
     }
 
-    suspend fun removeApiKey(provider: ProviderKind) = withContext(Dispatchers.IO) {
+    suspend fun removeApiKey(provider: ProviderKind) = withContext(ioDispatcher) {
         mutex.withLock {
             secrets.remove(legacyKeyName(provider))
             val current = _settings.value
